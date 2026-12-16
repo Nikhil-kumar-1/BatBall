@@ -209,7 +209,7 @@ export function MatchAccess({
       <Button label="Scorecard & scoring ›" go={() => toggle(true)} />
       {open && (
         <Modal visible animationType="slide" onRequestClose={close}>
-          <SafeAreaView style={{ flex: 1, backgroundColor: "#EDF3F5" }}>
+          <SafeAreaView style={{ flex: 1, backgroundColor: "#004B46" }}>
             <View
               style={{
                 padding: 10,
@@ -220,8 +220,13 @@ export function MatchAccess({
               }}
             >
               <Button label="‹ Back" go={close} />
-              <Text style={[css.h, { color: "white" }]}>
-                MATCH {no} • BATBALL
+              <Text
+                style={[
+                  css.h,
+                  { color: "white", flexShrink: 1, textAlign: "right" },
+                ]}
+              >
+                BATBALL · M{no}
               </Text>
             </View>
             <Panel path={"/tournaments/" + id + "/score/" + no} />
@@ -293,10 +298,13 @@ function Panel({ path }: { path: string }) {
   return (
     <>
       <ScrollView
+        style={{ flex: 1, backgroundColor: "#EFF4F7" }}
+        removeClippedSubviews={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
-          padding: 12,
-          gap: 8,
+          padding: 10,
+          paddingBottom: 36,
+          gap: 10,
           width: "100%",
           maxWidth: 700,
           alignSelf: "center",
@@ -308,7 +316,12 @@ function Panel({ path }: { path: string }) {
               {g.status || "SCHEDULED"} · {g.round} ·{" "}
               {list.length > 2 ? "Super over" : d.overs + " overs"}
             </Text>
-            <Text style={[css.h, { color: "white" }]}>
+            <Text
+              style={[
+                css.h,
+                { color: "white", flexShrink: 1, textAlign: "right" },
+              ]}
+            >
               {g.a} vs {g.b}
             </Text>
             {setup && (
@@ -321,7 +334,7 @@ function Panel({ path }: { path: string }) {
           <>
             <View
               style={{
-                backgroundColor: "#073A42",
+                backgroundColor: "#092C40",
                 borderRadius: 14,
                 padding: 14,
                 gap: 7,
@@ -341,7 +354,7 @@ function Panel({ path }: { path: string }) {
               </Text>
               <View style={css.row}>
                 <Text
-                  style={{ fontSize: 32, color: "#FFFFFF", fontWeight: "800" }}
+                  style={{ fontSize: 36, color: "#FFFFFF", fontWeight: "800" }}
                 >
                   {i.r}/{i.w}
                 </Text>
@@ -629,12 +642,41 @@ function Panel({ path }: { path: string }) {
                 )}
               </>
             )}
-            <View style={css.row}>
+            <View
+              style={{
+                flexDirection: "row",
+                width: "100%",
+                justifyContent: "space-between",
+                borderTopWidth: 1,
+                borderColor: "#E5EDF3",
+                paddingTop: 10,
+              }}
+            >
               {!i.done && i.y >= 0 && (
-                <Button label="Swap ends" go={() => ball("swap")} />
+                <ScoreKey
+                  width="32%"
+                  label="Swap ends"
+                  go={() => ball("swap")}
+                  bg="#DCF5ED"
+                  ink="#005750"
+                />
               )}
-              <Button label="Undo" go={() => send("undo")} />
-              {!i.done && <Button label="End innings" go={() => ask("end")} />}
+              <ScoreKey
+                width={i.done || i.y < 0 ? "48.5%" : "32%"}
+                label="Undo"
+                go={() => send("undo")}
+                bg="#E9F0F6"
+                ink="#28415B"
+              />
+              {!i.done && (
+                <ScoreKey
+                  width={i.y < 0 ? "48.5%" : "32%"}
+                  label="End innings"
+                  go={() => ask("end")}
+                  bg="#FFEDF1"
+                  ink="#9B2040"
+                />
+              )}
             </View>
           </View>
         )}
@@ -940,54 +982,122 @@ function OverStrip({ inn }: { inn: Inn }) {
     </View>
   );
 }
+function ScoreKey({
+  label,
+  go,
+  width,
+  bg,
+  ink,
+  large = false,
+}: {
+  label: string;
+  go: () => void;
+  width: "23.5%" | "32%" | "48.5%";
+  bg: string;
+  ink: string;
+  large?: boolean;
+}) {
+  return (
+    <View
+      style={{
+        width,
+        backgroundColor: bg,
+        borderRadius: 12,
+        overflow: "hidden",
+        minHeight: 50,
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={large ? label + " runs" : label}
+        onPress={go}
+        android_ripple={{ color: "#82949C50" }}
+        style={{ width: "100%", flexGrow: 1 }}
+      >
+        <View
+          style={{
+            width: "100%",
+            minHeight: 50,
+            alignItems: "center",
+            justifyContent: "center",
+            flexGrow: 1,
+            paddingHorizontal: 2,
+            paddingVertical: 9,
+          }}
+        >
+          <Text
+            style={{
+              textAlign: "center",
+              fontWeight: "800",
+              color: ink,
+              fontSize: large ? 21 : 13,
+            }}
+          >
+            {label}
+          </Text>
+        </View>
+      </Pressable>
+    </View>
+  );
+}
 function Pad({ tap }: { tap: (x: string) => void }) {
   return (
-    <>
+    <View style={{ width: "100%", gap: 8 }}>
+      <Text
+        style={{
+          fontSize: 11,
+          fontWeight: "800",
+          color: "#496379",
+          letterSpacing: 1.3,
+          marginBottom: 2,
+        }}
+      >
+        RECORD BALL
+      </Text>
       {[
-        ["0", "1", "2", "3", "4", "6"],
-        ["Wide", "No ball", "Extras", "Wicket"],
-      ].map((row) => (
-        <View key={row[0]} style={{ flexDirection: "row", gap: 5 }}>
-          {row.map((x) => {
-            const dark = ["4", "6", "Wicket"].includes(x);
+        ["0", "1", "2", "3"],
+        ["4", "5", "6", "Wicket"],
+        ["Wide", "No ball", "Extras"],
+      ].map((group) => (
+        <View
+          key={group[0]}
+          style={{
+            flexDirection: "row",
+            width: "100%",
+            justifyContent: "space-between",
+          }}
+        >
+          {group.map((x) => {
+            const bg =
+              x === "4"
+                ? "#006857"
+                : x === "6"
+                  ? "#5942B5"
+                  : x === "Wicket"
+                    ? "#B71F46"
+                    : group.length === 3
+                      ? "#FFF1CF"
+                      : "#EAF2F8";
+            const ink = ["4", "6", "Wicket"].includes(x)
+              ? "#FFFFFF"
+              : group.length === 3
+                ? "#774500"
+                : "#112F47";
             return (
-              <Pressable
+              <ScoreKey
                 key={x}
-                accessibilityRole="button"
-                onPress={() => tap(x)}
-                style={({ pressed }) => ({
-                  opacity: pressed ? 0.65 : 1,
-                  flex: 1,
-                  minHeight: 46,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderRadius: 9,
-                  backgroundColor:
-                    x === "Wicket"
-                      ? "#B71E41"
-                      : x === "6"
-                        ? "#6345B6"
-                        : x === "4"
-                          ? "#006D60"
-                          : "#E5F4F1",
-                })}
-              >
-                <Text
-                  style={{
-                    textAlign: "center",
-                    fontWeight: "800",
-                    fontSize: x.length === 1 ? 19 : 13,
-                    color: dark ? "white" : "#005D55",
-                  }}
-                >
-                  {x}
-                </Text>
-              </Pressable>
+                width={group.length === 3 ? "32%" : "23.5%"}
+                label={x}
+                go={() => tap(x)}
+                bg={bg}
+                ink={ink}
+                large={x.length === 1}
+              />
             );
           })}
         </View>
       ))}
-    </>
+    </View>
   );
 }
 const wStyle = StyleSheet.create({

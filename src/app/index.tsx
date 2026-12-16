@@ -228,6 +228,7 @@ export default function HomeScreen() {
       )}
       {/* Main Content */}
       <ScrollView
+        removeClippedSubviews={false}
         key={bottomTab + "-" + activeTab + "-" + headerKey}
         style={{ flex: 1, minHeight: 0 }}
         showsVerticalScrollIndicator
@@ -439,7 +440,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   scrollContent: {
-    paddingBottom: 36,
+    paddingBottom: 64,
   },
 });
 type Slot = { date: string; time: string; ground: string };
@@ -789,19 +790,6 @@ const s = StyleSheet.create({
   },
   title: { fontWeight: "800", color: "#122643", fontSize: 17, flexGrow: 1 },
   link: { color: "#006C60", fontWeight: "700", fontSize: 13 },
-  tile: {
-    backgroundColor: "white",
-    borderRadius: 13,
-    padding: 9,
-    gap: 7,
-    flex: 1,
-    minWidth: 0,
-    minHeight: 68,
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#DFE8EF",
-  },
   nav: { backgroundColor: "white", borderRadius: 20, padding: 9 },
   note: { fontSize: 13, color: "#536984" },
 });
@@ -983,55 +971,99 @@ function QuickActions(a: Actions) {
   const [wide, setWide] = useState(false);
   return (
     <View
+      style={{
+        width: "100%",
+        maxWidth: 1190,
+        alignSelf: "center",
+        paddingHorizontal: 14,
+        paddingTop: 12,
+        paddingBottom: 20,
+        flexShrink: 0,
+      }}
       onLayout={(e) => setWide(e.nativeEvent.layout.width >= 720)}
-      style={[
-        s.box,
-        { flexShrink: 0, paddingHorizontal: 14, paddingBottom: 20 },
-      ]}
     >
-      <Text style={s.title}>Quick Actions</Text>
-      <View style={{ flexDirection: wide ? "row" : "column", gap: 10 }}>
-        {[0, 2].map((n) => (
-          <View
-            key={n}
-            style={{
-              flexDirection: "row",
-              gap: 10,
-              ...(wide ? { flex: 1 } : {}),
-            }}
-          >
-            {items.slice(n, n + 2).map(([label, icon, color, bg, go]) => (
-              <Pressable
+      <Text
+        style={{
+          color: "#122643",
+          fontSize: 17,
+          fontWeight: "800",
+          marginBottom: 12,
+        }}
+      >
+        Quick Actions
+      </Text>
+      {(wide ? [0] : [0, 2]).map((start) => (
+        <View
+          key={start}
+          style={{
+            width: "100%",
+            flexDirection: "row",
+            justifyContent: "space-between",
+            alignItems: "stretch",
+            marginTop: start ? 10 : 0,
+          }}
+        >
+          {items
+            .slice(start, start + (wide ? 4 : 2))
+            .map(([label, icon, color, bg, go]) => (
+              <View
                 key={label}
-                onPress={go}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  s.tile,
-                  { opacity: pressed ? 0.7 : 1 },
-                ]}
+                style={{
+                  width: wide ? "24%" : "48.5%",
+                  backgroundColor: "white",
+                  borderWidth: 1,
+                  borderColor: "#DDE7EC",
+                  borderRadius: 15,
+                  overflow: "hidden",
+                }}
               >
-                <View
-                  style={{ padding: 8, borderRadius: 11, backgroundColor: bg }}
+                <Pressable
+                  onPress={go}
+                  accessibilityRole="button"
+                  android_ripple={{ color: bg }}
+                  style={{ width: "100%", flexGrow: 1 }}
                 >
-                  <Ionicons name={icon} size={19} color={color} />
-                </View>
-                <Text
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    fontSize: 13,
-                    lineHeight: 18,
-                    fontWeight: "700",
-                    color: "#152E43",
-                  }}
-                >
-                  {label}
-                </Text>
-              </Pressable>
+                  <View
+                    style={{
+                      width: "100%",
+                      flexGrow: 1,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      paddingVertical: 13,
+                      paddingHorizontal: 5,
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 40,
+                        height: 40,
+                        borderRadius: 13,
+                        backgroundColor: bg,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        marginBottom: 8,
+                      }}
+                    >
+                      <Ionicons name={icon} size={22} color={color} />
+                    </View>
+                    <Text
+                      style={{
+                        width: "100%",
+                        textAlign: "center",
+                        fontWeight: "700",
+                        fontSize: 13,
+                        lineHeight: 18,
+                        color: "#132B43",
+                      }}
+                    >
+                      {label}
+                    </Text>
+                  </View>
+                </Pressable>
+              </View>
             ))}
-          </View>
-        ))}
-      </View>
+        </View>
+      ))}
     </View>
   );
 }
