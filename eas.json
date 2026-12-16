@@ -1,0 +1,28 @@
+{
+  "cli": {
+    "version": ">= 28.5.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal"
+    },
+    "preview": {
+  "distribution": "internal",
+  "environment": "preview",
+  "android": {
+    "buildType": "apk"
+  },
+  "env": {
+    "EXPO_PUBLIC_API_URL": "https://batball-jwmt.onrender.com/api/v1"
+  }
+},
+    "production": {
+      "autoIncrement": true
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

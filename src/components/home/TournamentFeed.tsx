@@ -112,48 +112,148 @@ function Card({
           t.tournamentName + ", view details and registration"
         }
       >
-        <View style={s.top}>
-          <View style={s.thumb}>
-            {banner ? (
-              <Image
-                source={{ uri: t.bannerUri! }}
-                style={StyleSheet.absoluteFill}
-                resizeMode="cover"
-                onError={() => setBroken(true)}
-              />
-            ) : (
-              <Ionicons name="trophy" size={25} color="#FFD45A" />
-            )}
-          </View>
-          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-            <View style={s.meta}>
+        <View
+          style={{
+            backgroundColor: "#073C40",
+            padding: 15,
+            gap: 14,
+            overflow: "hidden",
+          }}
+        >
+          {[116, 156, 196].map((n) => (
+            <View
+              pointerEvents="none"
+              key={n}
+              style={{
+                position: "absolute",
+                right: 12 - n / 2,
+                top: 70 - n / 2,
+                width: n,
+                height: n,
+                borderRadius: n / 2,
+                borderWidth: 1,
+                borderColor: "#FFFFFF17",
+              }}
+            />
+          ))}
+          <View style={[s.row, { flexWrap: "wrap" }]}>
+            <View
+              style={[
+                s.inline,
+                {
+                  paddingHorizontal: 9,
+                  paddingVertical: 5,
+                  borderRadius: 6,
+                  backgroundColor: status === "Live" ? "#FFE8EC" : "#E2F8ED",
+                },
+              ]}
+            >
               <View style={[s.dot, { backgroundColor: ink }]} />
-              <Text style={[s.status, { color: ink }]}>
+              <Text
+                style={{
+                  fontSize: 10,
+                  letterSpacing: 1,
+                  fontWeight: "800",
+                  color: status === "Live" ? "#AC1230" : "#06483E",
+                }}
+              >
                 {status.toUpperCase()}
               </Text>
-              <Text style={s.note}>· {day(t.startDate)}</Text>
             </View>
-            <Text style={s.name} numberOfLines={2}>
-              {t.tournamentName}
+            <Text style={{ color: "#FFE19A", fontSize: 12, fontWeight: "700" }}>
+              {day(t.startDate)}
             </Text>
-            <Text style={s.note} numberOfLines={1}>
-              {place}
-            </Text>
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <View
+              style={[
+                s.thumb,
+                {
+                  width: 50,
+                  height: 54,
+                  borderRadius: 12,
+                  borderColor: "#FFFFFF40",
+                  borderWidth: 1,
+                },
+              ]}
+            >
+              {banner ? (
+                <Image
+                  source={{ uri: t.bannerUri! }}
+                  resizeMode="cover"
+                  style={StyleSheet.absoluteFill}
+                  onError={() => setBroken(true)}
+                />
+              ) : (
+                <Ionicons name="trophy" color="#FBD26C" size={24} />
+              )}
+            </View>
+            <View style={{ flex: 1, gap: 5 }}>
+              <Text
+                numberOfLines={2}
+                style={{
+                  fontSize: 18,
+                  fontWeight: "800",
+                  color: "white",
+                  textTransform: "capitalize",
+                }}
+              >
+                {t.tournamentName}
+              </Text>
+              <View style={s.inline}>
+                <Ionicons name="location" color="#77DFCA" size={14} />
+                <Text
+                  numberOfLines={2}
+                  style={{
+                    flex: 1,
+                    color: "#CDE9E7",
+                    fontSize: 12,
+                    textTransform: "capitalize",
+                  }}
+                >
+                  {place || t.groundName}
+                </Text>
+              </View>
+            </View>
           </View>
         </View>
-        <View style={s.bottom}>
-          <View style={s.inline}>
-            <Ionicons name="trophy" size={15} color="#AC7100" />
-            <Text style={s.amount}>{money(t.winnerPrize)}</Text>
-          </View>
-          <Text style={s.note}>
-            {t.entryFee ? money(t.entryFee) + " entry" : "Free entry"}
-          </Text>
-          <View style={s.inline}>
-            <Text style={s.action}>
-              {status === "Open" ? "Details / Apply" : "Details"}
+        <View
+          style={{
+            padding: 13,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 10,
+            flexWrap: "wrap",
+          }}
+        >
+          {[
+            ["Winner", t.winnerPrize ? money(t.winnerPrize) : "—"],
+            ["Entry", t.entryFee ? money(t.entryFee) : "Free"],
+          ].map(([title, value]) => (
+            <View key={title} style={{ gap: 4, flexGrow: 1 }}>
+              <Text
+                style={{ fontSize: 11, color: "#52677A", fontWeight: "600" }}
+              >
+                {title}
+              </Text>
+              <Text
+                style={{ fontSize: 15, color: "#132940", fontWeight: "800" }}
+              >
+                {value}
+              </Text>
+            </View>
+          ))}
+          <View
+            style={{
+              backgroundColor: "#006A60",
+              paddingHorizontal: 13,
+              paddingVertical: 11,
+              borderRadius: 9,
+            }}
+          >
+            <Text style={{ fontSize: 13, fontWeight: "700", color: "white" }}>
+              {status === "Open" ? "Apply" : "Details"} ›
             </Text>
-            <Ionicons name="chevron-forward" size={14} color="#006A60" />
           </View>
         </View>
       </Pressable>
@@ -220,7 +320,7 @@ function Slider({ items, now }: { items: Cup[]; now: number }) {
   React.useEffect(() => {
     if (!active || !w || count < 2 || paused || touch || open || reduced)
       return;
-    const timer = setTimeout(() => move((index + 1) % count), 4500);
+    const timer = setTimeout(() => move((index + 1) % count), 6500);
     return () => clearTimeout(timer);
   }, [active, w, index, count, paused, touch, open, reduced, move]);
   return (
@@ -238,6 +338,7 @@ function Slider({ items, now }: { items: Cup[]; now: number }) {
         <ScrollView
           key={w}
           ref={ref}
+          style={{ flexGrow: 0, flexShrink: 0 }}
           horizontal
           pagingEnabled
           nestedScrollEnabled
@@ -433,7 +534,7 @@ export default function TournamentFeed({
       <View style={s.row}>
         {compact && recent.length > 0 && <Pulse />}
         <Text style={s.heading}>
-          {compact ? "Latest tournaments" : "Published tournaments"}
+          {compact ? "Latest Tournaments" : "Published tournaments"}
         </Text>
         <View style={s.inline}>
           {busy ? (
@@ -493,8 +594,8 @@ const s = StyleSheet.create({
     flexGrow: 0,
     flexShrink: 0,
     width: "100%",
-    borderLeftColor: "#00796B",
-    borderLeftWidth: 3,
+    borderLeftColor: "#DBE5E9",
+    borderLeftWidth: 1,
   },
   halo: {
     width: 15,
@@ -526,9 +627,13 @@ const s = StyleSheet.create({
     minHeight: 40,
   },
   wrap: {
+    flexShrink: 0,
+    width: "100%",
+    alignSelf: "center",
+    maxWidth: 1190,
     paddingHorizontal: 14,
     paddingTop: 6,
-    paddingBottom: 14,
+    paddingBottom: 4,
     backgroundColor: "#F3F6F8",
   },
   row: {
@@ -574,7 +679,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#DBE5E9",
     backgroundColor: "#FFF",
-    borderRadius: 8,
+    borderRadius: 16,
     overflow: "hidden",
   },
   top: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12 },

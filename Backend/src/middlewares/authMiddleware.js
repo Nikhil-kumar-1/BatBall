@@ -33,7 +33,11 @@ const protect = async (req, res, next) => {
 
     next();
   } catch (error) {
-    console.error("Authentication Error:", error.code);
+    console.error("Authentication Error:", {
+      code: error.code,
+      message: error.message,
+      name: error.name,
+    });
 
     return res.status(401).json({
       success: false,

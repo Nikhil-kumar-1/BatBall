@@ -1,0 +1,69 @@
+# Dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# Debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Firebase private credentials
+firebase-adminsdk*.json
+serviceAccountKey.json
+service-account.json
+
+# Backend
+Backend/node_modules/
+Backend/.env
+Backend/logs/
+
+# TypeScript
+*.tsbuildinfo
+
+example
+
+# Generated native folders
+/ios
+/android
+
+# Frontend configuration
+/src/config/
+
+
+
+# Backend not required for APK
+/Backend/
+
+# Git
+.git/
+
+# Include frontend configuration
+!/src/config/
+!/src/config/api.ts
+!/src/config/firebase.ts

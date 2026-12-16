@@ -1,4 +1,4 @@
-import TournamentEditor from "@/components/tournamentEditor";
+import TournamentEditor from "@/components/TournamentEditor";
 import Fixtures from "@/components/Fixtures";
 import React, { useState, useCallback, useRef } from "react";
 import {
