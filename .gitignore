@@ -51,3 +51,6 @@ example
 # Generated native folders
 /ios
 /android
+
+# Frontend configuration
+/src/config/
