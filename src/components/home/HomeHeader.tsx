@@ -1,12 +1,6 @@
 import React, { useState } from "react";
 
-import {
-  View,
-  Text,
-  Pressable,
-  StyleSheet,
-  useWindowDimensions,
-} from "react-native";
+import { View, Text, Pressable, StyleSheet } from "react-native";
 
 import { LinearGradient } from "expo-linear-gradient";
 
@@ -23,51 +17,30 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Colors, Fonts } from "@/constants/theme";
 
-// ========================================
-// Navigation Tabs
-// ========================================
-
 const tabs = ["Home", "Live", "Upcoming", "Results"] as const;
-
-// ========================================
-// Header Props
-// ========================================
 
 type HomeHeaderProps = {
   location?: string;
   onSearch: () => void;
+  unread?: number;
   onNotification: () => void;
   onLocationPress: () => void;
   onTabChange: (index: number) => void;
 };
 
-// ========================================
-// Home Header
-// ========================================
-
 export default function HomeHeader({
   location = "Select your location",
   onSearch,
+  unread = 0,
   onNotification,
   onLocationPress,
   onTabChange,
 }: HomeHeaderProps) {
   const insets = useSafeAreaInsets();
 
-  const { width } = useWindowDimensions();
-
-  const isSmallMobile = width < 360;
-
-  const horizontalPadding = isSmallMobile ? 12 : 18;
-
   const [activeTab, setActiveTab] = useState(0);
 
-  // ========================================
-  // Animated Tab Indicator
-  // ========================================
-
   const tabWidth = useSharedValue(0);
-
   const selectedIndex = useSharedValue(0);
 
   const indicatorStyle = useAnimatedStyle(() => {
@@ -82,10 +55,6 @@ export default function HomeHeader({
       ],
     };
   });
-
-  // ========================================
-  // Handle Tab Change
-  // ========================================
 
   const handleTabPress = (index: number) => {
     setActiveTab(index);
@@ -106,9 +75,7 @@ export default function HomeHeader({
       style={[
         styles.container,
         {
-          paddingTop: insets.top + 10,
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
+          paddingTop: insets.top + 12,
         },
       ]}
     >
@@ -118,142 +85,116 @@ export default function HomeHeader({
 
       <View pointerEvents="none" style={styles.circleTwo} />
 
-      {/* ================================== */}
       {/* Top Header */}
-      {/* ================================== */}
 
       <Animated.View
-        entering={FadeInDown.duration(400)}
-        style={[
-          styles.topHeader,
-          {
-            paddingHorizontal: horizontalPadding,
-          },
-        ]}
+        entering={FadeInDown.duration(500)}
+        style={styles.topHeader}
       >
         {/* Brand Logo */}
 
         <View style={styles.logoContainer}>
-          <View
-            style={[
-              styles.logoIcon,
-              {
-                width: isSmallMobile ? 35 : 40,
-                height: isSmallMobile ? 35 : 40,
-              },
-            ]}
-          >
+          <View style={styles.logoIcon}>
             <MaterialCommunityIcons
               name="cricket"
-              size={isSmallMobile ? 23 : 26}
+              size={25}
               color={Colors.primary}
             />
           </View>
 
-          <Text
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            style={[
-              styles.logoText,
-              {
-                fontSize: isSmallMobile ? 23 : 27,
-              },
-            ]}
-          >
+          <Text style={styles.logoText}>
             BatBall
             <Text style={styles.logoDot}>.</Text>
           </Text>
         </View>
 
-        {/* Search & Notification */}
+        {/* Search & Notifications */}
 
         <View style={styles.headerActions}>
-          {/* Search */}
-
           <Pressable
             onPress={onSearch}
             accessibilityRole="button"
             accessibilityLabel="Search"
-            style={styles.iconButton}
-            android_ripple={{
-              color: "rgba(255,255,255,0.20)",
-            }}
+            style={({ pressed }) => [
+              styles.iconButton,
+              pressed && styles.pressed,
+            ]}
           >
-            <Ionicons name="search-outline" size={22} color="#FFFFFF" />
+            <Ionicons name="search-outline" size={23} color={Colors.white} />
           </Pressable>
-
-          {/* Notifications */}
 
           <Pressable
             onPress={onNotification}
             accessibilityRole="button"
-            accessibilityLabel="Notifications"
-            style={styles.iconButton}
-            android_ripple={{
-              color: "rgba(255,255,255,0.20)",
-            }}
+            accessibilityLabel={unread + " unread notifications"}
+            style={({ pressed }) => [
+              styles.iconButton,
+              pressed && styles.pressed,
+            ]}
           >
-            <Ionicons name="notifications-outline" size={22} color="#FFFFFF" />
+            <Ionicons
+              name="notifications-outline"
+              size={23}
+              color={Colors.white}
+            />
+            {unread > 0 && (
+              <View
+                style={{
+                  position: "absolute",
+                  right: -3,
+                  top: -3,
+                  minWidth: 20,
+                  minHeight: 20,
+                  paddingHorizontal: 4,
+                  borderRadius: 16,
+                  backgroundColor: "#DD2848",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderWidth: 1,
+                  borderColor: "white",
+                }}
+              >
+                <Text
+                  style={{ fontSize: 11, fontWeight: "800", color: "white" }}
+                >
+                  {unread > 99 ? "99+" : unread}
+                </Text>
+              </View>
+            )}
           </Pressable>
         </View>
       </Animated.View>
 
-      {/* ================================== */}
       {/* Location Selector */}
-      {/* ================================== */}
 
-      <Animated.View
-        entering={FadeInDown.delay(100).duration(400)}
-        style={[
-          styles.locationWrapper,
-          {
-            paddingHorizontal: horizontalPadding,
-          },
-        ]}
-      >
+      <Animated.View entering={FadeInDown.delay(100).duration(500)}>
         <Pressable
           onPress={onLocationPress}
           accessibilityRole="button"
-          accessibilityLabel={location || "Select your location"}
-          style={styles.locationButton}
+          style={({ pressed }) => [
+            styles.locationContainer,
+            pressed && styles.pressed,
+          ]}
         >
-          <View style={styles.locationRow}>
-            {/* Location Icon */}
+          <Ionicons name="location-sharp" size={17} color="#A7F3D0" />
 
-            <View style={styles.locationIcon}>
-              <Ionicons name="location-sharp" size={18} color="#A7F3D0" />
-            </View>
+          <Text numberOfLines={1} style={styles.locationText}>
+            {location}
+          </Text>
 
-            {/* Location Name */}
-
-            <Text
-              numberOfLines={1}
-              ellipsizeMode="tail"
-              style={styles.locationText}
-            >
-              {location?.trim() || "Select your location"}
-            </Text>
-
-            {/* Dropdown Arrow */}
-
-            <View style={styles.dropdownIcon}>
-              <Ionicons name="chevron-down" size={16} color="#D1FAE5" />
-            </View>
-          </View>
+          <Ionicons name="chevron-down" size={15} color="#D1FAE5" />
         </Pressable>
       </Animated.View>
 
-      {/* ================================== */}
       {/* Navigation Tabs */}
-      {/* ================================== */}
 
       <Animated.View
-        entering={FadeInDown.delay(180).duration(400)}
+        entering={FadeInDown.delay(180).duration(500)}
         style={styles.tabsContainer}
         onLayout={(event) => {
-          const totalWidth = event.nativeEvent.layout.width;
+          const width = event.nativeEvent.layout.width;
 
-          tabWidth.value = totalWidth / tabs.length;
+          tabWidth.value = width / tabs.length;
         }}
       >
         {tabs.map((tab, index) => {
@@ -272,16 +213,7 @@ export default function HomeHeader({
               <Text
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                minimumFontScale={0.8}
-                style={[
-                  styles.tabText,
-
-                  {
-                    fontSize: isSmallMobile ? 12 : 14,
-                  },
-
-                  isActive && styles.activeTabText,
-                ]}
+                style={[styles.tabText, isActive && styles.activeTabText]}
               >
                 {tab}
               </Text>
@@ -289,32 +221,19 @@ export default function HomeHeader({
           );
         })}
 
-        {/* Animated Yellow Indicator */}
+        {/* Animated Indicator */}
 
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.indicator, indicatorStyle]}
-        />
+        <Animated.View style={[styles.indicator, indicatorStyle]} />
       </Animated.View>
     </LinearGradient>
   );
 }
 
-// ========================================
-// Styles
-// ========================================
-
 const styles = StyleSheet.create({
   container: {
-    width: "100%",
-    position: "relative",
     overflow: "hidden",
-    flexShrink: 0,
+    position: "relative",
   },
-
-  // ========================================
-  // Background Decoration
-  // ========================================
 
   circleOne: {
     position: "absolute",
@@ -337,38 +256,26 @@ const styles = StyleSheet.create({
     top: -65,
   },
 
-  // ========================================
-  // Top Header
-  // ========================================
-
   topHeader: {
-    width: "100%",
     flexDirection: "row",
-    alignItems: "center",
     justifyContent: "space-between",
-    minHeight: 48,
+    alignItems: "center",
+    paddingHorizontal: 18,
   },
-
-  // ========================================
-  // Brand Logo
-  // ========================================
 
   logoContainer: {
     flexDirection: "row",
     alignItems: "center",
-    flexShrink: 1,
-    minWidth: 0,
-    marginRight: 12,
+    gap: 9,
   },
 
   logoIcon: {
-    borderRadius: 12,
-    backgroundColor: "#FFFFFF",
+    width: 39,
+    height: 39,
+    borderRadius: 13,
+    backgroundColor: Colors.white,
     justifyContent: "center",
     alignItems: "center",
-    marginRight: 10,
-    flexShrink: 0,
-
     transform: [
       {
         rotate: "-8deg",
@@ -378,119 +285,81 @@ const styles = StyleSheet.create({
 
   logoText: {
     fontFamily: Fonts.logo,
-    color: "#FFFFFF",
+    fontSize: 27,
+    color: Colors.white,
     letterSpacing: -1.2,
-    flexShrink: 1,
   },
 
   logoDot: {
     color: "#FFD54F",
+    fontSize: 30,
   },
-
-  // ========================================
-  // Search & Notifications
-  // ========================================
 
   headerActions: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 8,
-    flexShrink: 0,
+    gap: 9,
   },
 
   iconButton: {
-    width: 44,
     height: 44,
+    width: 44,
     borderRadius: 22,
-    backgroundColor: "rgba(255,255,255,0.12)",
+    backgroundColor: "rgba(255,255,255,0.10)",
     justifyContent: "center",
     alignItems: "center",
-    overflow: "hidden",
   },
 
-  // ========================================
-  // Location Section
-  // ========================================
-
-  locationWrapper: {
-    width: "100%",
-    marginTop: 3,
-    marginBottom: 2,
-    alignItems: "flex-start",
+  pressed: {
+    opacity: 0.65,
+    transform: [
+      {
+        scale: 0.95,
+      },
+    ],
   },
 
-  locationButton: {
-    maxWidth: "100%",
-    minHeight: 44,
-    justifyContent: "center",
-  },
-
-  locationRow: {
+  locationContainer: {
     flexDirection: "row",
     alignItems: "center",
-    flexWrap: "nowrap",
-    maxWidth: "100%",
-    minWidth: 0,
-  },
-
-  locationIcon: {
-    width: 20,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 6,
-    flexShrink: 0,
+    alignSelf: "flex-start",
+    marginHorizontal: 18,
+    minHeight: 44,
+    gap: 6,
   },
 
   locationText: {
+    color: "#E0F2F1",
     fontFamily: Fonts.medium,
-    fontSize: 14,
-    color: "#FFFFFF",
+    fontSize: 13,
     flexShrink: 1,
-    minWidth: 0,
   },
-
-  dropdownIcon: {
-    marginLeft: 7,
-    justifyContent: "center",
-    alignItems: "center",
-    flexShrink: 0,
-  },
-
-  // ========================================
-  // Navigation Tabs
-  // ========================================
 
   tabsContainer: {
     position: "relative",
     flexDirection: "row",
     alignItems: "center",
     marginHorizontal: 8,
+    marginTop: 3,
   },
 
   tab: {
     flex: 1,
-    minWidth: 0,
-    height: 46,
-    justifyContent: "center",
+    height: 48,
     alignItems: "center",
-    paddingHorizontal: 2,
+    justifyContent: "center",
   },
 
   tabText: {
     fontFamily: Fonts.medium,
+    fontSize: 14,
     color: "#B2DFDB",
-    textAlign: "center",
   },
 
   activeTabText: {
+    color: Colors.white,
     fontFamily: Fonts.bold,
-    color: "#FFFFFF",
   },
-
-  // ========================================
-  // Animated Indicator
-  // ========================================
 
   indicator: {
     position: "absolute",

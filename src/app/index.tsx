@@ -29,6 +29,7 @@ import { StatusBar } from "expo-status-bar";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
 import NewsSection from "@/components/home/NewsSection";
+import Inbox, { useInbox } from "@/components/home/Inbox";
 import HomeHeader from "@/components/home/HomeHeader";
 import TournamentFeed from "@/components/home/TournamentFeed";
 import BottomNavigation, {
@@ -80,6 +81,7 @@ export default function HomeScreen() {
     user?.accountStatus === "ACTIVE"
       ? user
       : null;
+  const alerts = useInbox(player ? uid : null);
   const checking = !isInitialized || isLoading || pending === "refresh";
   const busy = checking || pending !== null;
   const needsVerification = !!uid && auth.currentUser?.emailVerified === false;
@@ -218,8 +220,9 @@ export default function HomeScreen() {
           key={headerKey}
           location={place}
           onSearch={() => notify("Search", "Search is not connected yet.")}
+          unread={alerts.count}
           onNotification={() =>
-            notify("Notifications", "Notifications are not connected yet.")
+            player ? alerts.open(true) : router.push("/auth/login")
           }
           onLocationPress={() =>
             notify("Location", "Location selection is coming soon.")
@@ -227,6 +230,7 @@ export default function HomeScreen() {
           onTabChange={setFilter}
         />
       )}
+      {player && <Inbox key={uid} state={alerts} />}
       {/* Main Content */}
       <ScrollView
         removeClippedSubviews={false}

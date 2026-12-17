@@ -734,6 +734,9 @@ router.post(
         return res.status(409).json({
           message: "Schedule or approvals changed. Refresh the tournament.",
         });
+      await inbox.safe(() =>
+        inbox.tournament(t, "Schedule published", "schedule"),
+      );
       res.json({ games });
     } catch {
       res
@@ -889,6 +892,15 @@ router.post(
           return created;
         },
       );
+      await inbox.safe(() =>
+        inbox.send(
+          [t.organizer],
+          "New registration",
+          application.teamName + " · " + t.tournamentName,
+          "registration",
+          t._id,
+        ),
+      );
       return res
         .status(201)
         .json({ teamName: application.teamName, status: application.status });
@@ -974,6 +986,14 @@ router.post(
         if (!result.modifiedCount)
           conflict("Application unavailable or already reviewed.");
       });
+      await inbox.safe(() =>
+        inbox.tournament(
+          t,
+          status === "APPROVED" ? "Team approved" : "Team rejected",
+          "decision",
+          { entry: req.params.entryId },
+        ),
+      );
       return res.json({ status });
     } catch (e) {
       if (e.decisionConflict)
@@ -1148,6 +1168,19 @@ router.post(
         );
         if (!r.modifiedCount) stop("Approved team not found.");
       });
+      if (action === "rejectTeam")
+        await inbox.safe(() =>
+          inbox.tournament(t, "Team removed", "decision", { entry: entryId }),
+        );
+      if (["resetDraw", "editMatch", "deleteMatch"].includes(action))
+        await inbox.safe(() =>
+          inbox.tournament(
+            t,
+            action === "resetDraw" ? "Schedule withdrawn" : "Schedule changed",
+            "schedule",
+            { text: number ? "Match " + number : "" },
+          ),
+        );
       req.socket.server?.batball73?.emit("score", String(t._id));
       res.json({ ok: true });
     } catch (e) {
@@ -1278,6 +1311,15 @@ router.post(
         if (!changed.matchedCount) throw Error("stale");
         return true;
       });
+      await inbox.safe(() =>
+        inbox.send(
+          [t.organizer],
+          "Registration updated",
+          t.tournamentName,
+          "registration",
+          t._id,
+        ),
+      );
       return res.json({ status: "PENDING" });
     } catch (e) {
       if (e.entryStatus)
@@ -1354,6 +1396,9 @@ router.post("/:id/cancel", ...ownerOnly, async (req, res) => {
       return res
         .status(409)
         .json({ message: "Tournament changed. Refresh details." });
+    await inbox.safe(() =>
+      inbox.tournament(t, "Tournament cancelled", "cancel", { cancel: true }),
+    );
     req.socket.server?.batball73?.emit("score", String(t._id));
     res.json({ ok: true });
   } catch {
@@ -1511,6 +1556,9 @@ function channel(req) {
     });
   return server.batball73;
 }
+const inbox = require("./inbox");
+inbox.mount(router, protect, User, channel);
+inbox.schedule(Tournament, participants);
 router.get("/scores/feed", async (req, res) => {
   try {
     channel(req);
@@ -2267,6 +2315,18 @@ async function scoreHandler(req, res) {
       $inc: { applicationRevision: 1 },
     });
     check(saved.modifiedCount, "Score changed. Refresh before retrying.");
+    if (action === "start" || action === "finish")
+      await inbox.safe(() =>
+        inbox.tournament(
+          t,
+          action === "start" ? "Match is live" : "Result published",
+          action === "start" ? "live" : "result",
+          {
+            ids,
+            text: g.a + " vs " + g.b + (g.result ? " · " + g.result : ""),
+          },
+        ),
+      );
     io.emit("score", String(t._id));
     res.json({ ok: true });
   } catch (e) {

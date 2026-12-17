@@ -6,6 +6,7 @@ const {
 const Team = require("../models/Team");
 const User = require("../models/User");
 const cloudinary = require("../config/cloudinary");
+const inbox = require("./inbox");
 const router = express.Router();
 
 async function requirePlayer(req, res, next) {
@@ -411,6 +412,7 @@ route("post", "/hub/:code", async (req, id) => {
   const owner = same(t.owner, id),
     manager = manage(t, id);
   ensure(version === t.__v, "Team changed. Refresh and try again.", 409);
+  let notice;
   if (action === "invite" || action === "request") {
     const invite = action === "invite";
     ensure(invite ? manager : t.isPublic);
@@ -421,6 +423,9 @@ route("post", "/hub/:code", async (req, id) => {
       "An invitation or request already exists.",
       409,
     );
+    notice = invite
+      ? [[target], "Team invitation"]
+      : [[t.owner, t.captain], "New join request"];
     t.pending.push({ kind: invite ? "INVITE" : "REQUEST", player: target });
   } else if (["accept", "decline", "cancel"].includes(action)) {
     const p = t.pending.find((r) => same(r._id, ticket));
@@ -444,6 +449,21 @@ route("post", "/hub/:code", async (req, id) => {
         joinedAt: new Date(),
       });
     }
+    if (action !== "cancel")
+      notice =
+        p.kind === "INVITE"
+          ? [
+              [t.owner, t.captain],
+              action === "accept"
+                ? "Invitation accepted"
+                : "Invitation declined",
+            ]
+          : [
+              [p.player],
+              action === "accept"
+                ? "Join request approved"
+                : "Join request declined",
+            ];
     t.pending.pull(p._id);
   } else if (action === "leave" || action === "remove") {
     const k = action === "leave" ? id : field(player);
@@ -491,6 +511,10 @@ route("post", "/hub/:code", async (req, id) => {
     } else ensure(false, "Unknown team action.", 400);
   }
   await t.save();
+  if (notice)
+    await inbox.safe(() =>
+      inbox.send(notice[0], notice[1], t.teamName, "team"),
+    );
   return { message: "Team updated." };
 });
 module.exports = router;
