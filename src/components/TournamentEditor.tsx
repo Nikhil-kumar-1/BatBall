@@ -1,3 +1,5 @@
+import { cleanRewards } from "@/components/tournament/awards";
+import PrizeFields from "@/components/tournament/PrizeFields";
 import React, { useState } from "react";
 import {
   View,
@@ -268,7 +270,13 @@ export default function TournamentEditor({
   }
   function save() {
     run(async () => {
-      const details: Record<string, unknown> = { ...v };
+      const rewards = cleanRewards(String(v.additionalRewards || ""));
+      if (rewards.length > 1500)
+        throw Error("Shorten the gifts or additional rewards in Prizes.");
+      const details: Record<string, unknown> = {
+        ...v,
+        additionalRewards: rewards,
+      };
       for (const k of numbers) {
         if (!/^\d+$/.test(String(v[k]))) throw Error("Enter a number for " + k);
         details[k] = Number(v[k]);
@@ -409,72 +417,83 @@ export default function TournamentEditor({
               </View>
             </>
           )}
-          {groups[group].slice(1).map((k) => {
-            if (
-              k === "selectedVillages" &&
-              v.eligibility !== "SELECTED_VILLAGES"
-            )
-              return null;
-            const title =
-              k[0].toUpperCase() +
-              k.slice(1).replace(/[A-Z]/g, (x) => " " + x.toLowerCase());
-            const lines = ["selectedVillages", "rules"].includes(k),
-              multi =
-                lines ||
-                ["description", "additionalRewards", "groundAddress"].includes(
-                  k,
-                );
-            return (
-              <View key={k} style={{ gap: 6 }}>
-                <Text style={s.label}>
-                  {title}
-                  {lines
-                    ? " · one per line"
-                    : group === 2
-                      ? " · IST"
-                      : group === 4 && numbers.includes(k)
-                        ? " (₹)"
-                        : ""}
-                </Text>
-                {choices[k] ? (
-                  <View style={s.row}>
-                    {choices[k].map((x) => (
-                      <Btn
-                        key={x}
-                        label={x.replace(/_/g, " ")}
-                        tone={v[k] === x ? "green" : "soft"}
-                        go={() => write(k, x)}
-                      />
-                    ))}
-                  </View>
-                ) : typeof v[k] === "boolean" ? (
-                  <Switch value={!!v[k]} onValueChange={(x) => write(k, x)} />
-                ) : group === 2 ? (
-                  <DateField
-                    time={k === "startTime"}
-                    value={String(v[k])}
-                    write={(x) => write(k, x)}
-                  />
-                ) : (
-                  <TextInput
-                    value={String(v[k] ?? "")}
-                    style={[
-                      s.input,
-                      multi && { minHeight: 85, textAlignVertical: "top" },
-                    ]}
-                    multiline={multi}
-                    keyboardType={
-                      numbers.includes(k) ||
-                      ["pinCode", "organizerPhone"].includes(k)
-                        ? "number-pad"
-                        : "default"
-                    }
-                    onChangeText={(x) => write(k, x)}
-                  />
-                )}
-              </View>
-            );
-          })}
+          {group === 4 ? (
+            <PrizeFields
+              values={v}
+              rewards={String(v.additionalRewards || "")}
+              change={(k, n) => write(k, String(n))}
+              update={(x) => write("additionalRewards", x)}
+            />
+          ) : (
+            groups[group].slice(1).map((k) => {
+              if (
+                k === "selectedVillages" &&
+                v.eligibility !== "SELECTED_VILLAGES"
+              )
+                return null;
+              const title =
+                k[0].toUpperCase() +
+                k.slice(1).replace(/[A-Z]/g, (x) => " " + x.toLowerCase());
+              const lines = ["selectedVillages", "rules"].includes(k),
+                multi =
+                  lines ||
+                  [
+                    "description",
+                    "additionalRewards",
+                    "groundAddress",
+                  ].includes(k);
+              return (
+                <View key={k} style={{ gap: 6 }}>
+                  <Text style={s.label}>
+                    {title}
+                    {lines
+                      ? " · one per line"
+                      : group === 2
+                        ? " · IST"
+                        : group === 4 && numbers.includes(k)
+                          ? " (₹)"
+                          : ""}
+                  </Text>
+                  {choices[k] ? (
+                    <View style={s.row}>
+                      {choices[k].map((x) => (
+                        <Btn
+                          key={x}
+                          label={x.replace(/_/g, " ")}
+                          tone={v[k] === x ? "green" : "soft"}
+                          go={() => write(k, x)}
+                        />
+                      ))}
+                    </View>
+                  ) : typeof v[k] === "boolean" ? (
+                    <Switch value={!!v[k]} onValueChange={(x) => write(k, x)} />
+                  ) : group === 2 ? (
+                    <DateField
+                      time={k === "startTime"}
+                      value={String(v[k])}
+                      write={(x) => write(k, x)}
+                    />
+                  ) : (
+                    <TextInput
+                      value={String(v[k] ?? "")}
+                      style={[
+                        s.input,
+                        multi && { minHeight: 85, textAlignVertical: "top" },
+                      ]}
+                      multiline={multi}
+                      keyboardType={
+                        numbers.includes(k) ||
+                        ["pinCode", "organizerPhone"].includes(k)
+                          ? "number-pad"
+                          : "default"
+                      }
+                      onChangeText={(x) => write(k, x)}
+                    />
+                  )}
+                </View>
+              );
+            })
+          )}
           <Text style={s.note}>
             Save updates all five sections. Inform registered teams if dates,
             fees or rules change.

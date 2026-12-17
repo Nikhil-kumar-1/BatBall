@@ -6,20 +6,23 @@
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "channel": "development"
     },
     "preview": {
-  "distribution": "internal",
-  "environment": "preview",
-  "android": {
-    "buildType": "apk"
-  },
-  "env": {
-    "EXPO_PUBLIC_API_URL": "https://batball-jwmt.onrender.com/api/v1"
-  }
-},
+      "distribution": "internal",
+      "channel": "preview",
+      "environment": "preview",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://batball-jwmt.onrender.com/api/v1"
+      }
+    },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "channel": "production"
     }
   },
   "submit": {

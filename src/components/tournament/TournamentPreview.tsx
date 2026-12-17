@@ -1,3 +1,4 @@
+import { prizeText } from "@/components/tournament/awards";
 import React from "react";
 import { View, Text, StyleSheet, Image } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -82,7 +83,8 @@ export default function TournamentPreview() {
       <View style={s.footer}>
         <Ionicons name="trophy" color="#A56300" size={18} />
         <Text style={s.prize}>
-          {d.winnerPrize ? "Winner  " + rupees(d.winnerPrize) : "Prize pending"}
+          {"Winner  " +
+            prizeText(d.winnerPrize, d.additionalRewards, "winnerPrize")}
         </Text>
         <Text style={s.rule}>{eligibility[d.eligibility]}</Text>
       </View>
@@ -150,7 +152,12 @@ const s = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 11,
   },
-  prize: { color: "#754300", fontFamily: Fonts.bold, fontSize: 13 },
+  prize: {
+    flexShrink: 1,
+    color: "#754300",
+    fontFamily: Fonts.bold,
+    fontSize: 13,
+  },
   rule: {
     color: "#364459",
     fontFamily: Fonts.medium,

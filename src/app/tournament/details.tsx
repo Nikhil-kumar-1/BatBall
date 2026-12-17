@@ -1,3 +1,9 @@
+import {
+  keys,
+  awards,
+  readGifts,
+  prizeText,
+} from "@/components/tournament/awards";
 import TournamentEditor from "@/components/TournamentEditor";
 import Fixtures from "@/components/Fixtures";
 import React, { useState, useCallback, useRef } from "react";
@@ -32,7 +38,15 @@ type Player = {
   district: string;
   state: string;
 };
+type Club = {
+  code: string;
+  logo?: string;
+  name: string;
+  roster: (Player & { id: string; code: string; captain: boolean })[];
+};
 type Entry = {
+  savedCode?: string;
+  savedIds?: string[];
   _id: string;
   teamName: string;
   captain: string;
@@ -114,6 +128,70 @@ function Screen({ id, uid }: { id: string; uid: string | null }) {
     scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [now, setNow] = useState(Date.now);
   const path = "/tournaments/" + encodeURIComponent(id);
+  const [clubs, loadClubs] = useState<Club[]>([]),
+    [saved, setSaved] = useState(false),
+    [club, setClub] = useState<Club | null>(null),
+    [ids, pick] = useState<string[]>([]),
+    [retryTeams, reloadTeams] = useState(0),
+    [lookup, notice] = useState("");
+  const draft = useRef({ team: "", phone: "", players: [] as Player[] });
+  function chooseClub(c: Club, entry?: Entry) {
+    const old = entry?.savedIds || [];
+    const captain = c.roster.find((p) => p.captain);
+    const pool = c.roster
+      .filter((p) => !p.captain && old.includes(p.id))
+      .sort((a, b) => old.indexOf(a.id) - old.indexOf(b.id));
+    const selected = captain
+      ? [captain, ...pool].slice(0, info?.tournament.squadSize)
+      : [];
+    setClub(c);
+    setTeam(c.name);
+    pick(selected.map((p) => p.id));
+    setPlayers(
+      selected.map((p) => {
+        const prev = entry?.players[old.indexOf(p.id)];
+        return {
+          name: p.name,
+          village: p.village || prev?.village || "",
+          district: p.district || prev?.district || "",
+          state: p.state || prev?.state || "",
+        };
+      }),
+    );
+    setPhone(entry?.phone || "");
+    setConsent(false);
+    setProof(false);
+    setError("");
+  }
+  React.useEffect(() => {
+    if (!saved || mode !== "apply" || !info) return;
+    let active = true;
+    notice("Loading teams…");
+    setClub(null);
+    loadClubs([]);
+    api
+      .get<{ teams: Club[] }>(path + "/registration-teams")
+      .then(({ data }) => {
+        if (!active) return;
+        const options = data.teams.filter(
+          (c) => !info.mine?.savedCode || c.code === info.mine.savedCode,
+        );
+        loadClubs(options);
+        notice(
+          options.length
+            ? ""
+            : "No eligible team. You must be the owner or captain.",
+        );
+        if (options.length === 1)
+          chooseClub(options[0], info.mine || undefined);
+      })
+      .catch(() => {
+        if (active) notice("Could not load saved teams. Retry.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [saved, mode, path, info, retryTeams]);
   useFocusEffect(
     useCallback(() => {
       const controller = new AbortController();
@@ -257,6 +335,18 @@ function Screen({ id, uid }: { id: string; uid: string | null }) {
     if (busy.current || !permitted || !uid || auth.currentUser?.uid !== uid)
       return;
     setError("");
+    if (
+      saved &&
+      (!club ||
+        !club.roster[0]?.captain ||
+        ids.length !== t.squadSize ||
+        ids[0] !== club.roster[0].id)
+    )
+      return setError(
+        "Select exactly " +
+          t.squadSize +
+          " active players, including the captain.",
+      );
     if (team.trim().length < 2) return setError("Enter a team name.");
     if (!/^[6-9]\d{9}$/.test(phone))
       return setError("Enter the captain’s 10-digit mobile number.");
@@ -278,6 +368,7 @@ function Screen({ id, uid }: { id: string; uid: string | null }) {
         path + (info.mine ? "/my-team" : "/applications"),
         {
           ...(info.mine ? { version: info.mine.updatedAt } : {}),
+          ...(saved && club ? { saved: { code: club.code, ids } } : {}),
           teamName: team.trim(),
           phone,
           players,
@@ -305,6 +396,9 @@ function Screen({ id, uid }: { id: string; uid: string | null }) {
     if (mode === "info") {
       if (info.mine) {
         if (!editable) return;
+        setSaved(!!info.mine.savedCode);
+        setClub(null);
+        pick([]);
         setTeam(info.mine.teamName);
         setPhone(info.mine.phone);
         setPlayers(
@@ -317,6 +411,14 @@ function Screen({ id, uid }: { id: string; uid: string | null }) {
         );
         setProof(false);
         setConsent(false);
+      }
+      if (!info.mine && saved) {
+        setSaved(false);
+        setTeam(draft.current.team);
+        setPhone(draft.current.phone);
+        setPlayers(draft.current.players);
+        setConsent(false);
+        setProof(false);
       }
       return change("apply");
     }
@@ -354,7 +456,7 @@ function Screen({ id, uid }: { id: string; uid: string | null }) {
           </LinearGradient>
           {mode === "info" && (
             <>
-              <Fixtures t={t} onPublish={() => setRefresh((v) => v + 1)} />{" "}
+              <Fixtures t={t} onPublish={() => setRefresh((v) => v + 1)} />
               {info.mine && (
                 <View style={s.box}>
                   <Text style={s.title}>
@@ -400,23 +502,22 @@ function Screen({ id, uid }: { id: string; uid: string | null }) {
                 {!!t.description && <Text style={s.body}>{t.description}</Text>}
               </View>
               <View style={[s.box, { backgroundColor: "#FFF8E5" }]}>
-                <Text style={s.title}>Prize money</Text>
-                <Row k="Winner" v={cash(t.winnerPrize)} />
-                <Row k="Runner-up" v={cash(t.runnerUpPrize)} />
-                {[
-                  ["Player of the match", t.playerOfMatchPrize],
-                  ["Player of the series", t.playerOfSeriesPrize],
-                  ["Best batsman", t.bestBatsmanPrize],
-                  ["Best bowler", t.bestBowlerPrize],
-                  ["Best fielder", t.bestFielderPrize],
-                ].map(([k, v]) =>
-                  Number(v) > 0 ? (
-                    <Row key={k} k={String(k)} v={cash(Number(v))} />
-                  ) : null,
+                <Text style={s.title}>Prizes &amp; gifts</Text>
+                {keys.map((k) => {
+                  const value = prizeText(Number(t[k]), t.additionalRewards, k);
+                  return value === "—" ? null : (
+                    <Row key={k} k={awards[k]} v={value} />
+                  );
+                })}
+                {!!readGifts(t.additionalRewards).notes && (
+                  <Text style={s.body}>
+                    {readGifts(t.additionalRewards).notes}
+                  </Text>
                 )}
-                {!!t.additionalRewards && (
-                  <Text style={s.body}>{t.additionalRewards}</Text>
-                )}
+                {!keys.some((k) => Number(t[k]) > 0) &&
+                  !t.additionalRewards && (
+                    <Text style={s.body}>No prizes listed</Text>
+                  )}
               </View>
               <View style={s.box}>
                 <Text style={s.title}>Eligibility & rules</Text>
@@ -784,15 +885,243 @@ function Screen({ id, uid }: { id: string; uid: string | null }) {
                   </Text>
                 )}
                 <Text style={s.body}>{eligible}</Text>
-                <TextInput
-                  editable={!saving}
-                  style={s.input}
-                  placeholder="Team name"
-                  placeholderTextColor="#64748B"
-                  maxLength={80}
-                  value={team}
-                  onChangeText={setTeam}
-                />
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  {["Saved team", "Manual"].map((label, j) => {
+                    const active = saved === (j === 0);
+                    return (
+                      <Pressable
+                        key={label}
+                        disabled={saving || active || !!info.mine?.savedCode}
+                        accessibilityRole="tab"
+                        accessibilityState={{ selected: active }}
+                        onPress={() => {
+                          if (j === 0) {
+                            draft.current = { team, phone, players };
+                            setSaved(true);
+                            setClub(null);
+                            pick([]);
+                            setPlayers([]);
+                            setTeam("");
+                            setPhone("");
+                          } else {
+                            setSaved(false);
+                            setTeam(draft.current.team);
+                            setPhone(draft.current.phone);
+                            setPlayers(draft.current.players);
+                            setClub(null);
+                            pick([]);
+                          }
+                          setConsent(false);
+                          setProof(false);
+                          setError("");
+                        }}
+                        style={{
+                          flex: 1,
+                          borderRadius: 11,
+                          paddingVertical: 14,
+                          backgroundColor: active ? "#00695C" : "#E9F1F4",
+                        }}
+                      >
+                        <Text
+                          style={{
+                            textAlign: "center",
+                            fontWeight: "800",
+                            color: active ? "white" : "#355269",
+                          }}
+                        >
+                          {label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {saved && (
+                  <>
+                    {!!lookup && <Text style={s.note}>{lookup}</Text>}
+                    {!!lookup && !lookup.startsWith("Loading") && (
+                      <Pressable onPress={() => reloadTeams((n) => n + 1)}>
+                        <Text style={s.link}>Refresh teams</Text>
+                      </Pressable>
+                    )}
+                    {clubs.map((c) => (
+                      <Pressable
+                        key={c.code}
+                        disabled={saving || c.code === club?.code}
+                        onPress={() => chooseClub(c)}
+                        style={{
+                          backgroundColor:
+                            c.code === club?.code ? "#0B3145" : "#EFF6F6",
+                          borderRadius: 14,
+                          padding: 14,
+                          gap: 10,
+                          alignItems: "center",
+                          flexDirection: "row",
+                        }}
+                      >
+                        {c.logo ? (
+                          <Image
+                            source={{ uri: c.logo }}
+                            style={{ width: 44, height: 44, borderRadius: 22 }}
+                          />
+                        ) : (
+                          <Ionicons
+                            name="shield"
+                            size={34}
+                            color={
+                              c.code === club?.code ? "#FFD24A" : "#007365"
+                            }
+                          />
+                        )}
+                        <View style={{ flex: 1, gap: 5 }}>
+                          <Text
+                            style={{
+                              fontSize: 17,
+                              fontWeight: "800",
+                              color:
+                                c.code === club?.code ? "white" : "#143048",
+                            }}
+                          >
+                            {c.name}
+                          </Text>
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              color:
+                                c.code === club?.code ? "#A4EADC" : "#456478",
+                            }}
+                          >
+                            {c.roster.length} active · {c.code}
+                          </Text>
+                        </View>
+                        <Ionicons
+                          name={
+                            c.code === club?.code
+                              ? "checkmark-circle"
+                              : "ellipse-outline"
+                          }
+                          size={21}
+                          color={c.code === club?.code ? "#FFD24A" : "#617589"}
+                        />
+                      </Pressable>
+                    ))}
+                    {club && (
+                      <>
+                        <Text style={s.title}>
+                          Select squad · {ids.length}/{t.squadSize}
+                        </Text>
+                        <View
+                          style={{
+                            height: 5,
+                            borderRadius: 3,
+                            backgroundColor: "#EDF1F6",
+                          }}
+                        >
+                          <View
+                            style={{
+                              height: 5,
+                              borderRadius: 3,
+                              width: `${(100 * ids.length) / t.squadSize}%`,
+                              backgroundColor: "#008675",
+                            }}
+                          />
+                        </View>
+                        {!club.roster[0]?.captain ? (
+                          <Text style={{ color: "#AE2241" }}>
+                            An active captain is required.
+                          </Text>
+                        ) : club.roster.length < t.squadSize ? (
+                          <Text style={{ color: "#AE2241" }}>
+                            Add {t.squadSize - club.roster.length} more active
+                            players in My Teams.
+                          </Text>
+                        ) : (
+                          <Text style={s.note}>
+                            {ids.length === t.squadSize
+                              ? "Squad complete · Captain included"
+                              : "Captain included. Select " +
+                                (t.squadSize - ids.length) +
+                                " more."}
+                          </Text>
+                        )}
+                        {club.roster.map((p) => {
+                          const n = ids.indexOf(p.id),
+                            checked = n >= 0;
+                          const disabled =
+                            saving ||
+                            p.captain ||
+                            !club.roster[0]?.captain ||
+                            (!checked && ids.length >= t.squadSize);
+                          return (
+                            <Pressable
+                              key={p.id}
+                              disabled={disabled}
+                              accessibilityRole="checkbox"
+                              accessibilityState={{ checked, disabled }}
+                              onPress={() => {
+                                if (checked) {
+                                  pick(ids.filter((x) => x !== p.id));
+                                  setPlayers(players.filter((_, i) => i !== n));
+                                } else {
+                                  pick([...ids, p.id]);
+                                  setPlayers([
+                                    ...players,
+                                    {
+                                      name: p.name,
+                                      village: p.village,
+                                      state: p.state,
+                                      district: p.district,
+                                    },
+                                  ]);
+                                }
+                                setConsent(false);
+                                setProof(false);
+                                setError("");
+                              }}
+                              style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                padding: 11,
+                                borderRadius: 10,
+                                gap: 10,
+                                backgroundColor: checked
+                                  ? "#E4F7F1"
+                                  : "#F5F7FA",
+                              }}
+                            >
+                              <Ionicons
+                                name={checked ? "checkbox" : "square-outline"}
+                                color="#007563"
+                                size={23}
+                              />
+                              <View style={{ flex: 1 }}>
+                                <Text style={s.body}>
+                                  {p.name}
+                                  {p.captain ? "  •  Captain" : ""}
+                                </Text>
+                                <Text style={s.note}>{p.code}</Text>
+                              </View>
+                            </Pressable>
+                          );
+                        })}
+                        <Text style={s.note}>
+                          Check addresses below. Enter the captain’s mobile with
+                          permission. Private contact details are not imported.
+                        </Text>
+                      </>
+                    )}
+                  </>
+                )}
+                {!saved && (
+                  <TextInput
+                    editable={!saving}
+                    style={s.input}
+                    placeholder="Team name"
+                    placeholderTextColor="#64748B"
+                    maxLength={80}
+                    value={team}
+                    onChangeText={setTeam}
+                  />
+                )}
                 <TextInput
                   editable={!saving}
                   style={s.input}
@@ -804,47 +1133,111 @@ function Screen({ id, uid }: { id: string; uid: string | null }) {
                   onChangeText={(v) => setPhone(v.replace(/\D/g, ""))}
                 />
                 <Text style={s.note}>
-                  Enter {t.squadSize} players including the captain. No payment
-                  is collected here.
+                  Select or enter {t.squadSize} players including the captain.
+                  No payment is collected here.
                 </Text>
               </View>
-              {players.map((p, i) => (
-                <View key={i} style={s.box}>
-                  <Text style={s.title}>
-                    {i === 0 ? "01   Captain" : "Player " + (i + 1)}
-                  </Text>
-                  {i > 0 && (
-                    <Pressable
-                      disabled={saving}
-                      onPress={() =>
-                        setPlayers((prev) =>
-                          prev.map((x, j) =>
-                            j === i ? { ...prev[0], name: x.name } : x,
-                          ),
-                        )
-                      }
-                    >
-                      <Text style={s.link}>Use captain’s address</Text>
-                    </Pressable>
-                  )}
-                  {fields.map((k) => (
-                    <TextInput
-                      key={k}
-                      editable={!saving}
-                      style={s.input}
-                      placeholder={titles[k]}
-                      placeholderTextColor="#64748B"
-                      maxLength={k === "name" ? 60 : k === "village" ? 100 : 80}
-                      value={p[k]}
-                      onChangeText={(v) =>
-                        setPlayers((prev) =>
-                          prev.map((x, j) => (j === i ? { ...x, [k]: v } : x)),
-                        )
-                      }
-                    />
-                  ))}
-                </View>
-              ))}
+              {(!saved || club) &&
+                players.map((p, i) => (
+                  <View key={i} style={s.box}>
+                    <Text style={s.title}>
+                      {i === 0 ? "01   Captain" : "Player " + (i + 1)}
+                      {saved ? " · " + p.name : ""}
+                    </Text>
+                    {saved &&
+                      i === 0 &&
+                      t.eligibility === "VILLAGE_WISE" &&
+                      players.length > 1 && (
+                        <Pressable
+                          disabled={saving}
+                          onPress={() => {
+                            if (
+                              !p.village.trim() ||
+                              !p.district.trim() ||
+                              !p.state.trim()
+                            )
+                              return setError(
+                                "Complete the captain’s address first.",
+                              );
+                            setPlayers((prev) =>
+                              prev.map((x) => ({
+                                ...x,
+                                village: x.village.trim()
+                                  ? x.village
+                                  : p.village,
+                                district: x.district.trim()
+                                  ? x.district
+                                  : p.district,
+                                state: x.state.trim() ? x.state : p.state,
+                              })),
+                            );
+                            setConsent(false);
+                            setProof(false);
+                            setError("");
+                          }}
+                        >
+                          <Text style={s.link}>
+                            Fill blank addresses from captain
+                          </Text>
+                          <Text style={s.note}>
+                            Only use this if everyone belongs to the same
+                            village. Review before submitting.
+                          </Text>
+                        </Pressable>
+                      )}
+                    {i > 0 && (
+                      <Pressable
+                        disabled={saving}
+                        onPress={() =>
+                          setPlayers((prev) =>
+                            prev.map((x, j) =>
+                              j === i
+                                ? {
+                                    name: x.name,
+                                    village:
+                                      (saved && x.village) || prev[0].village,
+                                    district:
+                                      (saved && x.district) || prev[0].district,
+                                    state: (saved && x.state) || prev[0].state,
+                                  }
+                                : x,
+                            ),
+                          )
+                        }
+                      >
+                        <Text style={s.link}>Use captain’s address</Text>
+                      </Pressable>
+                    )}
+                    {fields
+                      .filter((k) => !saved || k !== "name")
+                      .map((k) => (
+                        <TextInput
+                          key={k}
+                          editable={
+                            !saving &&
+                            !(
+                              saved &&
+                              club?.roster.find((r) => r.id === ids[i])?.[k]
+                            )
+                          }
+                          style={s.input}
+                          placeholder={titles[k]}
+                          placeholderTextColor="#64748B"
+                          maxLength={
+                            k === "name" ? 60 : k === "village" ? 100 : 80
+                          }
+                          value={p[k]}
+                          onChangeText={(v) =>
+                            setPlayers((prev) =>
+                              prev.map((x, j) =>
+                                j === i ? { ...x, [k]: v } : x,
+                              ),
+                            )
+                          }
+                        />
+                      ))}
+                  </View>
+                ))}
               {villageEvent && (
                 <Pressable
                   disabled={saving}

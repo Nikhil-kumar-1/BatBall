@@ -1,3 +1,4 @@
+import { prizeText, readGifts } from "@/components/tournament/awards";
 import React, { useState } from "react";
 
 import {
@@ -509,7 +510,7 @@ export default function ReviewTournament() {
 
         {/* Entry Fee & Prizes */}
 
-        <ReviewSection title="Prize Money & Fees" onEdit={editPrizes}>
+        <ReviewSection title="Prizes & Fees" onEdit={editPrizes}>
           <InfoRow
             label="Entry Fee"
             value={
@@ -522,45 +523,73 @@ export default function ReviewTournament() {
 
           <InfoRow
             label="Winner Prize"
-            value={formatMoney(formData.winnerPrize)}
+            value={prizeText(
+              formData.winnerPrize,
+              formData.additionalRewards,
+              "winnerPrize",
+            )}
           />
 
           <InfoRow
             label="Runner-up Prize"
-            value={formatMoney(formData.runnerUpPrize)}
+            value={prizeText(
+              formData.runnerUpPrize,
+              formData.additionalRewards,
+              "runnerUpPrize",
+            )}
           />
 
           <InfoRow
             label="Player of the Match"
-            value={formatMoney(formData.playerOfMatchPrize)}
+            value={prizeText(
+              formData.playerOfMatchPrize,
+              formData.additionalRewards,
+              "playerOfMatchPrize",
+            )}
           />
 
           <InfoRow
             label="Player of the Series"
-            value={formatMoney(formData.playerOfSeriesPrize)}
+            value={prizeText(
+              formData.playerOfSeriesPrize,
+              formData.additionalRewards,
+              "playerOfSeriesPrize",
+            )}
           />
 
           <InfoRow
             label="Best Batsman"
-            value={formatMoney(formData.bestBatsmanPrize)}
+            value={prizeText(
+              formData.bestBatsmanPrize,
+              formData.additionalRewards,
+              "bestBatsmanPrize",
+            )}
           />
 
           <InfoRow
             label="Best Bowler"
-            value={formatMoney(formData.bestBowlerPrize)}
+            value={prizeText(
+              formData.bestBowlerPrize,
+              formData.additionalRewards,
+              "bestBowlerPrize",
+            )}
           />
 
           <InfoRow
             label="Best Fielder"
-            value={formatMoney(formData.bestFielderPrize)}
+            value={prizeText(
+              formData.bestFielderPrize,
+              formData.additionalRewards,
+              "bestFielderPrize",
+            )}
           />
 
-          {!!formData.additionalRewards && (
+          {!!readGifts(formData.additionalRewards).notes && (
             <View style={styles.descriptionBox}>
               <Text style={styles.descriptionTitle}>Additional Rewards</Text>
 
               <Text style={styles.description}>
-                {formData.additionalRewards}
+                {readGifts(formData.additionalRewards).notes}
               </Text>
             </View>
           )}
@@ -579,7 +608,7 @@ export default function ReviewTournament() {
               <Text style={styles.summaryTitle}>Tournament Summary</Text>
             </View>
 
-            <Text style={styles.totalLabel}>ESTIMATED PRIZE POOL</Text>
+            <Text style={styles.totalLabel}>ESTIMATED CASH PRIZES</Text>
 
             <Text style={styles.totalAmount}>
               {formatMoney(totalPrizePool)}
@@ -637,7 +666,7 @@ export default function ReviewTournament() {
             </View>
 
             <Text style={styles.confirmationText}>
-              I confirm that the tournament details, entry fees, prize money and
+              I confirm that the tournament details, entry fees, prizes and
               eligibility rules are correct.
             </Text>
           </Pressable>

@@ -1,3 +1,4 @@
+import { prizeText } from "@/components/tournament/awards";
 import React, { useState, useRef, useCallback } from "react";
 import {
   View,
@@ -41,6 +42,7 @@ type Cup = {
   selectedVillages?: string[];
   entryFee: number;
   winnerPrize: number;
+  additionalRewards?: string;
   runnerUpPrize: number;
   squadSize: number;
   playingPlayers: number;
@@ -227,16 +229,20 @@ function Card({
           }}
         >
           {[
-            ["Winner", t.winnerPrize ? money(t.winnerPrize) : "—"],
+            [
+              "Winner",
+              prizeText(t.winnerPrize, t.additionalRewards, "winnerPrize"),
+            ],
             ["Entry", t.entryFee ? money(t.entryFee) : "Free"],
           ].map(([title, value]) => (
-            <View key={title} style={{ gap: 4, flexGrow: 1 }}>
+            <View key={title} style={{ gap: 4, flexGrow: 1, flexShrink: 1 }}>
               <Text
                 style={{ fontSize: 11, color: "#52677A", fontWeight: "600" }}
               >
                 {title}
               </Text>
               <Text
+                numberOfLines={2}
                 style={{ fontSize: 15, color: "#132940", fontWeight: "800" }}
               >
                 {value}

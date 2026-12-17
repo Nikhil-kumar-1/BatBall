@@ -230,7 +230,7 @@ router.get("/", async (req, res) => {
       status: { $in: ["OPEN", "LIVE", "CLOSED", "COMPLETED"] },
     })
       .select(
-        "_id createdAt tournamentName bannerUri village district state groundName startDate startTime endDate registrationDeadline overs totalTeams ballType format eligibility selectedVillages entryFee winnerPrize runnerUpPrize squadSize playingPlayers status",
+        "_id createdAt tournamentName bannerUri village district state groundName startDate startTime endDate registrationDeadline overs totalTeams ballType format eligibility selectedVillages entryFee winnerPrize runnerUpPrize additionalRewards squadSize playingPlayers status",
       )
       .sort({ createdAt: -1, _id: -1 })
       .skip((page - 1) * limit)
@@ -270,6 +270,8 @@ const applicationSchema = new mongoose.Schema(
     village: { type: String, required: true },
     district: { type: String, required: true },
     state: { type: String, required: true },
+    savedCode: String,
+    savedIds: [String],
     matchDayProofConfirmed: Boolean,
     reviewedBy: mongoose.Schema.Types.ObjectId,
     reviewedAt: Date,
@@ -304,11 +306,173 @@ const person = z
     state: str.min(1).max(80),
   })
   .strict();
+const SavedClub = require("../models/Team");
+const linkSchema = z
+  .object({
+    code: z.string().trim().min(1).max(64),
+    ids: z
+      .array(z.string().regex(/^[a-f0-9]{24}$/i))
+      .min(1)
+      .max(100),
+  })
+  .strict();
+function deny(message, status = 409) {
+  throw Object.assign(new Error(message), { entryStatus: status });
+}
+const sameId = (a, b) => String(a) === String(b);
+const clubQuery = (viewer) => ({
+  status: "ACTIVE",
+  $or: [{ owner: viewer._id }, { captain: viewer._id }],
+});
+router.get(
+  "/:id/registration-teams",
+  protect,
+  requireVerifiedEmail,
+  tournamentContext,
+  async (req, res) => {
+    const { viewer, manager } = res.locals.ctx;
+    if (!viewer || manager)
+      return res
+        .status(403)
+        .json({ message: "Only eligible players can register." });
+    try {
+      const clubs = await SavedClub.find(clubQuery(viewer))
+        .select("teamId teamLogo teamName captain players")
+        .lean();
+      const keys = clubs.flatMap((c) =>
+        c.players.filter((p) => p.status === "ACTIVE").map((p) => p.player),
+      );
+      const users = await User.find({
+        _id: { $in: keys },
+        accountStatus: "ACTIVE",
+      })
+        .select(
+          "name cricketId location.village location.state location.district privacy.showLocation",
+        )
+        .lean();
+      const people = new Map(users.map((u) => [String(u._id), u]));
+      const teams = clubs.map((c) => {
+        const roster = c.players
+          .filter((p) => p.status === "ACTIVE")
+          .flatMap((p) => {
+            const u = people.get(String(p.player));
+            if (!u) return [];
+            const addr =
+              u.privacy?.showLocation || sameId(viewer._id, u._id)
+                ? u.location
+                : null;
+            return [
+              {
+                id: String(u._id),
+                code: u.cricketId,
+                name: u.name,
+                captain: sameId(u._id, c.captain),
+                state: addr?.state || "",
+                district: addr?.district || "",
+                village: addr?.village || "",
+              },
+            ];
+          })
+          .sort((a, b) => Number(b.captain) - Number(a.captain));
+        return { code: c.teamId, name: c.teamName, logo: c.teamLogo, roster };
+      });
+      res.json({ teams });
+    } catch {
+      res.status(500).json({ message: "Could not load teams." });
+    }
+  },
+);
+const identity = (p) =>
+  JSON.stringify([p.name, p.village, p.district, p.state].map(normalizeName));
+async function validateSquad(t, viewer, entry, session, editing) {
+  const { saved, teamName, players } = entry;
+  const previous = await Application.find({
+    tournament: t._id,
+    status: { $in: ["APPROVED", "PENDING"] },
+  })
+    .select("applicant teamName players savedCode savedIds")
+    .session(session)
+    .lean();
+  const own = previous.find((r) => sameId(r.applicant, viewer._id));
+  if (editing && own?.savedCode && own.savedCode !== saved?.code)
+    deny("Edit using the originally registered team.");
+  if (saved) {
+    const club = await SavedClub.findOne({
+      ...clubQuery(viewer),
+      teamId: saved.code,
+    })
+      .session(session)
+      .lean();
+    if (!club)
+      deny("Only the current owner or captain can submit this team.", 403);
+    const members = new Set(
+      club.players
+        .filter((p) => p.status === "ACTIVE")
+        .map((p) => String(p.player)),
+    );
+    if (
+      saved.ids.length !== players.length ||
+      new Set(saved.ids).size !== players.length ||
+      saved.ids.some((k) => !members.has(k)) ||
+      !sameId(club.captain, saved.ids[0]) ||
+      club.teamName !== teamName
+    )
+      deny("Refresh the squad. Select active members with the captain first.");
+    const users = await User.find({
+      _id: { $in: saved.ids },
+      accountStatus: "ACTIVE",
+    })
+      .select(
+        "name location.village location.district location.state privacy.showLocation",
+      )
+      .session(session)
+      .lean();
+    saved.ids.forEach((key, i) => {
+      const u = users.find((x) => sameId(x._id, key));
+      if (!u || u.name.trim() !== players[i].name)
+        deny("Player details changed. Reload your squad.");
+      if (u.privacy?.showLocation || sameId(viewer._id, key)) {
+        for (const k of ["village", "district", "state"])
+          if (
+            u.location?.[k]?.trim() &&
+            normalizeName(u.location[k]) !== normalizeName(players[i][k])
+          )
+            deny(
+              "Player " + (i + 1) + " must match the shared profile address.",
+              400,
+            );
+      }
+    });
+  }
+  const ids = new Set(saved?.ids || []);
+  const names = new Set(players.map(identity));
+  if (!saved && names.size !== players.length)
+    deny("Duplicate player details. Check names and addresses.", 400);
+  for (const r of previous) {
+    if (sameId(r.applicant, viewer._id)) continue;
+    if (
+      (saved && r.savedCode === saved.code) ||
+      normalizeName(r.teamName) === normalizeName(teamName)
+    )
+      deny("This team or team name is already registered.");
+    if (
+      r.savedIds?.length && saved
+        ? r.savedIds.some((k) => ids.has(k))
+        : r.players.some((p) => names.has(identity(p)))
+    )
+      deny(
+        "A selected player already appears in another entry for this tournament.",
+      );
+  }
+  return { savedCode: saved?.code || null, savedIds: saved?.ids || [] };
+}
+
 const registration = z
   .object({
     teamName: str.min(2).max(80),
     phone: str.regex(/^[6-9]\d{9}$/),
     players: z.array(person).min(1),
+    saved: linkSchema.optional(),
     consent: z.literal(true),
     matchDayProofConfirmed: z.boolean().optional(),
   })
@@ -415,12 +579,14 @@ function buildDraw(format, teams) {
 }
 router.get("/fixtures/upcoming", async (req, res) => {
   try {
+    channel(req);
+    res.set("Cache-Control", "no-store");
     const list = await Tournament.collection
       .aggregate([
         {
           $match: {
             status: { $in: ["CLOSED", "OPEN", "LIVE"] },
-            "fixtures69.at": { $gte: Date.now() },
+            "fixtures69.at": { $type: "number" },
           },
         },
         { $unwind: "$fixtures69" },
@@ -428,7 +594,7 @@ router.get("/fixtures/upcoming", async (req, res) => {
           $match: {
             "fixtures69.removed": { $ne: true },
             "fixtures69.status": { $exists: false },
-            "fixtures69.at": { $gte: Date.now() },
+            "fixtures69.at": { $type: "number" },
           },
         },
         { $sort: { "fixtures69.at": 1 } },
@@ -586,7 +752,9 @@ router.get("/:id", optionalLogin, tournamentContext, async (req, res) => {
             tournament: t._id,
             applicant: viewer._id,
           })
-            .select("teamName status phone players captain updatedAt")
+            .select(
+              "teamName status phone players captain updatedAt savedCode savedIds",
+            )
             .lean()
         : null;
     const applications = manager
@@ -679,22 +847,54 @@ router.post(
           .status(400)
           .json({ message: "Each player must belong to an eligible village." });
       await Application.init();
-      const application = await Application.create({
-        ...(villageEvent ? { matchDayProofConfirmed: true } : {}),
-        tournament: t._id,
-        applicant: viewer._id,
-        teamName,
-        phone,
-        players,
-        captain: first.name,
-        village: first.village,
-        district: first.district,
-        state: first.state,
-      });
+      const application = await mongoose.connection.transaction(
+        async (session) => {
+          const locked = await Tournament.collection.updateOne(
+            {
+              _id: t._id,
+              status: "OPEN",
+              fixtures69: { $exists: false },
+              applicationRevision: t.applicationRevision ?? { $in: [null, 0] },
+            },
+            { $inc: { applicationRevision: 1 } },
+            { session },
+          );
+          if (!locked.matchedCount || Date.now() >= closesAt)
+            deny("Tournament changed. Refresh before registering.");
+          const linked = await validateSquad(
+            t,
+            viewer,
+            parsed.data,
+            session,
+            false,
+          );
+          const [created] = await Application.create(
+            [
+              {
+                ...linked,
+                ...(villageEvent ? { matchDayProofConfirmed: true } : {}),
+                tournament: t._id,
+                applicant: viewer._id,
+                teamName,
+                phone,
+                players,
+                captain: first.name,
+                village: first.village,
+                district: first.district,
+                state: first.state,
+              },
+            ],
+            { session },
+          );
+          return created;
+        },
+      );
       return res
         .status(201)
         .json({ teamName: application.teamName, status: application.status });
     } catch (err) {
+      if (err.entryStatus)
+        return res.status(err.entryStatus).json({ message: err.message });
       return res.status(err.code === 11000 ? 409 : 500).json({
         message:
           err.code === 11000
@@ -948,6 +1148,7 @@ router.post(
         );
         if (!r.modifiedCount) stop("Approved team not found.");
       });
+      req.socket.server?.batball73?.emit("score", String(t._id));
       res.json({ ok: true });
     } catch (e) {
       res.status(e.expected ? 409 : 500).json({
@@ -1033,6 +1234,23 @@ router.post(
           )
         )
           throw Error("locked");
+        const latest = await Tournament.findById(t._id).session(session).lean();
+        if (
+          latest.squadSize !== t.squadSize ||
+          latest.eligibility !== t.eligibility ||
+          JSON.stringify(latest.selectedVillages) !==
+            JSON.stringify(t.selectedVillages) ||
+          Date.now() >=
+            Date.parse(latest.startDate + "T" + latest.startTime + ":00+05:30")
+        )
+          deny("Rules changed. Refresh.");
+        const linked = await validateSquad(
+          t,
+          viewer,
+          parsed.data,
+          session,
+          true,
+        );
         const changed = await Application.updateOne(
           {
             tournament: t._id,
@@ -1042,6 +1260,7 @@ router.post(
           },
           {
             $set: {
+              ...linked,
               teamName,
               phone,
               players,
@@ -1061,6 +1280,8 @@ router.post(
       });
       return res.json({ status: "PENDING" });
     } catch (e) {
+      if (e.entryStatus)
+        return res.status(e.entryStatus).json({ message: e.message });
       return res.status(409).json({
         message:
           "Application changed or locked. Reopen tournament details and check your status.",
@@ -1133,6 +1354,7 @@ router.post("/:id/cancel", ...ownerOnly, async (req, res) => {
       return res
         .status(409)
         .json({ message: "Tournament changed. Refresh details." });
+    req.socket.server?.batball73?.emit("score", String(t._id));
     res.json({ ok: true });
   } catch {
     res.status(500).json({ message: "Could not cancel. Refresh to check." });
@@ -1293,7 +1515,15 @@ router.get("/scores/feed", async (req, res) => {
   try {
     channel(req);
     res.set("Cache-Control", "no-store");
-    const status = req.query.results === "1" ? "RESULT" : "LIVE";
+    const results = req.query.results === "1";
+    const status = results ? "RESULT" : "LIVE";
+    const history = results && req.query.scope === "history";
+    const page = history ? Number(req.query.page || 1) : 1;
+    if (!Number.isSafeInteger(page) || page < 1 || page > 1000000)
+      return res.status(400).json({ message: "Invalid history page." });
+    const now = Date.now(),
+      duration = (req.query.scope === "home" ? 1 : 30) * 86400000;
+    // Time windows only change visibility. No writes or TTL on tournament records.
     const rows = await Tournament.collection
       .aggregate([
         {
@@ -1303,12 +1533,56 @@ router.get("/scores/feed", async (req, res) => {
           },
         },
         { $unwind: "$fixtures69" },
-        { $match: { "fixtures69.status": status } },
-        { $sort: { "fixtures69.changed": -1 } },
-        { $limit: 60 },
-        { $project: { tournamentName: 1, game: "$fixtures69" } },
+        {
+          $match: {
+            "fixtures69.status": status,
+            "fixtures69.removed": { $ne: true },
+          },
+        },
+        {
+          $project: {
+            tournamentName: 1,
+            overs: 1,
+            game: "$fixtures69",
+            stamp: {
+              $convert: {
+                input: {
+                  $ifNull: [
+                    "$fixtures69.resultPublishedAt",
+                    "$fixtures69.changed",
+                  ],
+                },
+                to: "long",
+                onError: null,
+                onNull: null,
+              },
+            },
+          },
+        },
+        ...(results && !history
+          ? [{ $match: { stamp: { $gt: now - duration, $lte: now } } }]
+          : []),
+        { $sort: { stamp: -1, _id: 1, "game.number": 1 } },
+        { $skip: (page - 1) * 60 },
+        { $limit: history ? 61 : 60 },
+        {
+          $project: {
+            tournamentName: 1,
+            overs: 1,
+            game: 1,
+            ...(results && !history
+              ? {
+                  remainingMs: {
+                    $subtract: [{ $add: ["$stamp", duration] }, now],
+                  },
+                }
+              : {}),
+          },
+        },
       ])
       .toArray();
+    if (history)
+      return res.json({ rows: rows.slice(0, 60), more: rows.length > 60 });
     res.json(rows);
   } catch {
     res.status(500).json({ message: "Unable to load scores." });
@@ -1522,6 +1796,287 @@ function participants(
   };
   return [resolve(match.a), resolve(match.b)];
 }
+// Save per-player figures in the same atomic update that finalizes the game.
+// Keep user IDs outside the public fixtures, setup and ball log.
+function careerLines(record, game, state) {
+  const lines = [];
+  if (!record.careerIds) return lines;
+  const regular = state.innings.slice(0, 2);
+  for (const side of [0, 1]) {
+    const bat = regular.find((i) => i.side === side),
+      field = regular.find((i) => i.side !== side);
+    if (!bat || !field) continue;
+    record.careerIds[side].forEach((player, pos) => {
+      if (!player) return;
+      const a = bat.bat[pos],
+        b = field.bowl[pos];
+      if (!a || !b) return;
+      const batted = !!(
+        a.b ||
+        a.r ||
+        a.out ||
+        a.retired ||
+        bat.x === pos ||
+        bat.y === pos ||
+        pos < 2
+      );
+      lines.push({
+        player,
+        no: game.number,
+        date: game.date,
+        at: game.resultPublishedAt,
+        opponent: side === 0 ? game.b : game.a,
+        outcome:
+          state.winner === null
+            ? "Tie"
+            : state.winner === side
+              ? "Won"
+              : "Lost",
+        batted,
+        runs: a.r,
+        balls: a.b,
+        out: a.out,
+        fours: a.fours,
+        sixes: a.sixes,
+        bowled: b.b,
+        conceded: b.r,
+        wickets: b.w,
+        catches: b.catches,
+        runouts: b.runouts,
+        stumpings: b.stumpings,
+      });
+    });
+  }
+  return lines;
+}
+const rankPath = "/career/leaderboard";
+async function rankingAccount(req, res, next) {
+  res.set("Cache-Control", "private, no-store");
+  try {
+    const uid = req.firebaseUser?.uid;
+    if (!uid) return res.sendStatus(401);
+    const account = await User.collection.findOne(
+      { firebaseUid: uid, accountStatus: "ACTIVE" },
+      { projection: { rankingPublic: 1 } },
+    );
+    if (!account) return res.sendStatus(403);
+    res.locals.account = account;
+    next();
+  } catch {
+    return res.sendStatus(500);
+  }
+}
+router.get(rankPath + "/membership", protect, rankingAccount, (req, res) =>
+  res.json({ joined: res.locals.account.rankingPublic === true }),
+);
+router.post(
+  rankPath + "/membership",
+  protect,
+  rankingAccount,
+  async (req, res) => {
+    const joined = req.body?.joined;
+    if (typeof joined !== "boolean") return res.sendStatus(400);
+    try {
+      const r = await User.collection.updateOne(
+        { _id: res.locals.account._id, accountStatus: "ACTIVE" },
+        { $set: { rankingPublic: joined } },
+      );
+      if (!r.matchedCount) return res.sendStatus(403);
+      res.json({ joined });
+    } catch {
+      return res.sendStatus(500);
+    }
+  },
+);
+router.get(rankPath, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    const filter = {
+      "careerLines.0": { $exists: true },
+      status: { $ne: "CANCELLED" },
+    };
+    const events = await Tournament.collection
+      .find(filter, {
+        projection: {
+          tournamentName: 1,
+          village: 1,
+          district: 1,
+          state: 1,
+          startDate: 1,
+        },
+      })
+      .sort({ startDate: -1 })
+      .toArray();
+    const event = events.find((x) => String(x._id) === req.query.event);
+    const scope = req.query.scope || "All";
+    if (
+      !["All", "State", "District", "Village", "Tournament"].includes(scope) ||
+      (!event && scope !== "All")
+    )
+      return res.status(400).json({ message: "Choose a tournament area." });
+    if (scope === "Tournament") filter._id = event._id;
+    else if (scope !== "All") {
+      for (const k of ["state", "district", "village"]) {
+        if (!event[k]) return res.sendStatus(400);
+        filter[k] = event[k];
+        if (k === scope.toLowerCase()) break;
+      }
+    }
+    const sum = {};
+    for (const k of [
+      "runs",
+      "balls",
+      "wickets",
+      "bowled",
+      "conceded",
+      "catches",
+      "runouts",
+      "stumpings",
+      "fours",
+      "sixes",
+    ])
+      sum[k] = { $sum: "$careerLines." + k };
+    const rows = await Tournament.collection
+      .aggregate(
+        [
+          { $match: filter },
+          { $project: { careerLines: 1 } },
+          { $unwind: "$careerLines" },
+          {
+            $group: {
+              _id: "$careerLines.player",
+              matches: { $sum: 1 },
+              wins: {
+                $sum: {
+                  $cond: [{ $eq: ["$careerLines.outcome", "Won"] }, 1, 0],
+                },
+              },
+              ...sum,
+            },
+          },
+          {
+            $set: {
+              account: {
+                $convert: {
+                  input: "$_id",
+                  to: "objectId",
+                  onError: null,
+                  onNull: null,
+                },
+              },
+            },
+          },
+          {
+            $lookup: {
+              from: User.collection.collectionName,
+              localField: "account",
+              foreignField: "_id",
+              as: "user",
+            },
+          },
+          { $unwind: "$user" },
+          {
+            $match: {
+              "user.accountStatus": "ACTIVE",
+              "user.rankingPublic": true,
+            },
+          },
+          {
+            $project: {
+              _id: 0,
+              name: "$user.name",
+              photo: "$user.profileImage",
+              matches: 1,
+              wins: 1,
+              ...Object.fromEntries(Object.keys(sum).map((k) => [k, 1])),
+              key: { $toString: "$account" },
+            },
+          },
+        ],
+        { allowDiskUse: true },
+      )
+      .toArray();
+    const players = rows.map(({ key, photo, ...p }) => ({
+      ...p,
+      id: crypto
+        .createHash("sha256")
+        .update("rank:" + key)
+        .digest("hex")
+        .slice(0, 24),
+      photo:
+        typeof photo === "string" && /^https:\/\//i.test(photo) ? photo : "",
+      dismissals: p.catches + p.runouts + p.stumpings,
+      points: p.runs + 20 * p.wickets,
+    }));
+    const boards = {};
+    for (const key of ["runs", "wickets", "points", "dismissals"]) {
+      boards[key] = players
+        .filter(
+          (p) =>
+            p[key] > 0 && (key !== "points" || (p.runs > 0 && p.wickets > 0)),
+        )
+        .sort(
+          (a, b) =>
+            b[key] - a[key] ||
+            a.matches - b.matches ||
+            a.name.localeCompare(b.name) ||
+            a.id.localeCompare(b.id),
+        )
+        .slice(0, 100);
+    }
+    res.json({ events, boards });
+  } catch (e) {
+    console.error("Leaderboard", e.name);
+    res.sendStatus(500);
+  }
+});
+router.get("/career/me", protect, requireVerifiedEmail, async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  try {
+    const uid = req.firebaseUser?.uid;
+    if (!uid) return res.status(401).json({ message: "Please sign in." });
+    const player = await User.findOne({
+      firebaseUid: uid,
+      accountStatus: "ACTIVE",
+    })
+      .select("_id")
+      .lean();
+    if (!player)
+      return res.status(403).json({ message: "Active profile required." });
+    const id = String(player._id);
+    const rows = await Tournament.collection
+      .aggregate([
+        { $match: { "careerLines.player": id } },
+        {
+          $project: {
+            tournamentName: 1,
+            stats: {
+              $filter: {
+                input: "$careerLines",
+                as: "entry",
+                cond: { $eq: ["$$entry.player", id] },
+              },
+            },
+          },
+        },
+        { $unwind: "$stats" },
+        { $sort: { "stats.at": -1, _id: 1, "stats.no": -1 } },
+        { $project: { "stats.player": 0 } },
+      ])
+      .toArray();
+    res.json({
+      matches: rows.map((r) => ({
+        ...r.stats,
+        cup: String(r._id),
+        title: r.tournamentName,
+      })),
+    });
+  } catch (err) {
+    console.error("Career read", err.name, err.code);
+    res.status(500).json({ message: "Unable to load career stats." });
+  }
+});
+
 async function scoreHandler(req, res) {
   try {
     const io = channel(req),
@@ -1546,7 +2101,7 @@ async function scoreHandler(req, res) {
             status: "APPROVED",
             _id: { $in: ids },
           })
-            .select("players.name")
+            .select("players.name savedIds")
             .lean()
         : [];
     const names = ids.map(
@@ -1583,6 +2138,7 @@ async function scoreHandler(req, res) {
     );
     const action = body.action;
     let status = row.status;
+    let career = [];
     if (action === "assign") {
       if (!host) return res.status(403).json({ message: "Organizer only." });
       check(typeof body.cricketId === "string", "Enter a Cricket ID.");
@@ -1613,6 +2169,10 @@ async function scoreHandler(req, res) {
           "Check the playing sides.",
         );
         record.setup = lineup(body, names, row.playingPlayers);
+        record.careerIds = ids.map((id, side) => {
+          const entry = roster.find((x) => String(x._id) === String(id));
+          return body.teams[side].ids.map((k) => entry?.savedIds?.[k] || null);
+        });
         g.status = "LIVE";
         status = "LIVE";
       } else {
@@ -1670,6 +2230,8 @@ async function scoreHandler(req, res) {
           "Knockout tied. Resolve the tie before publishing.",
         );
         g.status = "RESULT";
+        g.resultPublishedAt = g.changed;
+        career = careerLines(record, g, state);
         g.winnerId = state.winner === null ? null : ids[state.winner];
         g.result = g.winnerId
           ? [g.a, g.b][state.winner] +
@@ -1694,6 +2256,7 @@ async function scoreHandler(req, res) {
       }
     }
     const saved = await Tournament.collection.updateOne(snapshot(row), {
+      ...(career.length ? { $push: { careerLines: { $each: career } } } : {}),
       $set: {
         [key]: record,
         ...(row.order76 ? { order76: row.order76 } : {}),

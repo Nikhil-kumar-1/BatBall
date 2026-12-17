@@ -1,3 +1,4 @@
+import { io } from "socket.io-client";
 import api from "@/config/api";
 import { MatchAccess } from "@/components/LiveScore";
 import { useFocusEffect } from "expo-router";
@@ -350,7 +351,33 @@ export default function HomeScreen() {
             onSeeAll={() => handleBottomTabChange("tournaments")}
           />
         )}
-        {/* Quick Actions */}
+        {showHome && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push("/leaderboard")}
+            style={{
+              marginHorizontal: 16,
+              marginTop: 14,
+              padding: 16,
+              backgroundColor: "#063D42",
+              borderRadius: 15,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 12,
+            }}
+          >
+            <Ionicons name="podium" color="#FFD465" size={26} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: "white", fontSize: 17, fontWeight: "800" }}>
+                Player leaderboard
+              </Text>
+              <Text style={{ color: "#BCE6DF", fontSize: 12, marginTop: 3 }}>
+                Top performers by tournament and area
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" color="#fff" size={20} />
+          </Pressable>
+        )}
         {showHome && (
           <QuickActions
             onFindTournament={() => handleBottomTabChange("tournaments")}
@@ -764,6 +791,7 @@ function Card({
   );
 }
 type Row = {
+  remainingMs?: number;
   _id: string;
   tournamentName: string;
   overs?: number;
@@ -807,42 +835,100 @@ function Featured({
     [rows, set] = useState<Row[] | null>(null),
     [failed, fail] = useState(false),
     [version, retry] = useState(0);
+  const [archive, historyMode] = useState(false),
+    [batch, setBatch] = useState(1),
+    [hasNext, nextBatch] = useState(false);
+  const history = filter === 3 && archive;
+  function switchRange(old: boolean, n = 1) {
+    historyMode(old);
+    setBatch(n);
+    setPage(0);
+    set(null);
+    fail(false);
+    nextBatch(false);
+  }
   useFocusEffect(
     useCallback(() => {
       let active = true,
-        busy = false;
+        busy = false,
+        queued = false;
+      let expiry: ReturnType<typeof setTimeout> | undefined;
+      const origin = api.defaults.baseURL?.match(/^https?:\/\/[^/]+/)?.[0];
+      const socket = origin
+        ? io(origin, {
+            path: "/batball-live",
+            transports: ["websocket"],
+            autoConnect: false,
+          })
+        : null;
       async function refresh() {
-        if (busy || !active || AppState.currentState === "background") return;
+        if (!active || AppState.currentState === "background") return;
+        if (busy) {
+          queued = true;
+          return;
+        }
         busy = true;
         const requests = await Promise.allSettled(
           urls
             .filter((_, i) => !filter || i + 1 === filter)
             .map(async (path) => {
-              const { data } = await api.get<Row[]>(path, { timeout: 12000 });
-              if (!Array.isArray(data)) throw Error();
-              return data;
+              const result = path.endsWith("results=1");
+              const url = result
+                ? path +
+                  (history
+                    ? "&scope=history&page=" + batch
+                    : home
+                      ? "&scope=home"
+                      : "")
+                : path;
+              const { data } = await api.get<
+                Row[] | { rows: Row[]; more: boolean }
+              >(url, { timeout: 12000 });
+              const rows = Array.isArray(data) ? data : data.rows;
+              if (!Array.isArray(rows)) throw Error();
+              if (active && history)
+                nextBatch(!Array.isArray(data) && data.more);
+              return rows;
             }),
         );
         busy = false;
         if (!active) return;
         fail(requests.some((r) => r.status === "rejected"));
         const unique = new Map<string, Row>();
+        let wait = Infinity;
         for (const r of requests)
           if (r.status === "fulfilled")
             for (const m of r.value) {
               if (!m?._id || !m.game || m.game.removed) continue;
+              if (!history && typeof m.remainingMs === "number")
+                wait = Math.min(wait, m.remainingMs);
               const id = m._id + "-" + m.game.number;
               if (!unique.has(id)) unique.set(id, m);
             }
         set([...unique.values()]);
+        clearTimeout(expiry);
+        if (wait > 0 && wait < 15000) expiry = setTimeout(refresh, wait + 10);
+        if (socket && !socket.connected && !socket.active) socket.connect();
+        if (queued) {
+          queued = false;
+          void refresh();
+        }
       }
+      socket?.on("score", refresh);
+      socket?.on("connect", refresh);
+      const sub = AppState.addEventListener("change", (state) => {
+        if (state === "active") void refresh();
+      });
       void refresh();
-      const timer = setInterval(refresh, filter > 1 ? 60000 : 15000);
+      const timer = setInterval(refresh, history ? 60000 : 15000);
       return () => {
         active = false;
+        sub.remove();
+        socket?.disconnect();
         clearInterval(timer);
+        clearTimeout(expiry);
       };
-    }, [filter, version]),
+    }, [filter, home, version, history, batch]),
   );
   const count = width >= 960 ? 3 : width >= 638 ? 2 : 1;
   const total = rows?.length || 0,
@@ -865,6 +951,60 @@ function Featured({
           </Pressable>
         )}
       </View>
+      {filter === 3 && (
+        <View style={[s.line, { marginBottom: 4 }]}>
+          {["Last 30 days", "Match History"].map((label, i) => {
+            const selected = history === (i === 1);
+            return (
+              <Pressable
+                key={label}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                disabled={selected}
+                onPress={() => switchRange(i === 1)}
+                style={{
+                  flex: 1,
+                  paddingVertical: 13,
+                  borderRadius: 12,
+                  backgroundColor: selected ? "#00685D" : "#E0EEE9",
+                }}
+              >
+                <Text
+                  style={{
+                    fontWeight: "700",
+                    fontSize: 13,
+                    textAlign: "center",
+                    color: selected ? "white" : "#00584C",
+                  }}
+                >
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+      {history && (batch > 1 || hasNext) && (
+        <View style={s.line}>
+          {batch > 1 && (
+            <Pressable
+              style={s.nav}
+              onPress={() => switchRange(true, batch - 1)}
+            >
+              <Text style={s.link}>‹ Newer</Text>
+            </Pressable>
+          )}
+          <Text style={s.note}>Page {batch}</Text>
+          {hasNext && (
+            <Pressable
+              style={s.nav}
+              onPress={() => switchRange(true, batch + 1)}
+            >
+              <Text style={s.link}>Older ›</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
       {failed && (
         <Pressable onPress={() => retry((v) => v + 1)}>
           <Text style={s.link}>Some matches couldn't load · Retry ↻</Text>
@@ -879,7 +1019,9 @@ function Featured({
               "Published matches will appear here.",
               "No live matches right now.",
               "No upcoming matches yet.",
-              "No results yet.",
+              history
+                ? "No published results yet."
+                : "No results in the last 30 days. Check Match History.",
             ][filter]
           }
         </Text>
